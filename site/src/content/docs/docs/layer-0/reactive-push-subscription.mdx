@@ -82,7 +82,7 @@ When it starts failing, the subscription:
 
 A failed catch-up also refuses the events that other callers fed while the replay ran, and doesn't apply them.
 
-To recover, cancel the subscription and subscribe again. Once the marker is gone, its catch-up replays from the beginning. A delete the store loses leaves the marker stored, and the catch-up then resumes after it, so subscribe under a new subscription id when the projection has to be rebuilt.
+To recover, cancel the subscription and subscribe again. Once the marker is gone, its catch-up replays from the beginning. A delete the store loses leaves the marker stored, and the catch-up then resumes after it, so subscribe under a new subscription id when the projection has to be rebuilt. A new id replays the whole history and repeats everything the handler does, the records it writes, the commands it dispatches and the messages it sends. Stop every instance on the old id before the first one on the new id starts. Stopping them doesn't prevent the repeats.
 
 If deleting the marker still fails after 3 retries, the subscription logs an error naming the subscription id. The cancel deletes the marker again, and its `Mono` errors when that delete fails too. A subscribe of the id in the same process then tries the delete again and replays from the beginning. Delete the marker from the `CheckpointStorage` by hand before the application restarts, or the catch-up after the restart resumes after any marker the store still holds and doesn't replay a failed event at or below it.
 
