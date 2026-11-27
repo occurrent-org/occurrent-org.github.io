@@ -100,14 +100,18 @@ Several of the outcomes involve a `CatchupThenPushSubscriptionModel` in front of
 | `FILTERED` | The subscription's filter looked at the event and declined it. Offering it to the same subscription again gets the same answer. |
 | `UNAVAILABLE` | No filter was asked, because nothing is registered, the model is stopped, or the subscription is paused. Nothing is thrown. |
 | `DEFERRED` | The filter accepted the event, but the `CatchupThenPushSubscriptionModel` in front of the handler didn't deliver it. That happens, for example, when its catch-up was stopped, or when a broker listener called `acceptOrDefer(..)`, described below, before the replay finished. Nothing is thrown, and offering the event again later is safe. |
-| `NOT_DELIVERABLE` | The filter threw instead of answering, or the `CatchupThenPushSubscriptionModel` in front of the handler refused the event, for example because its live buffer is full while the replay is still running. The exception propagates out of `accept(..)` either way. |
-| `REFUSED` | The `CatchupThenPushSubscriptionModel` in front of the handler refused the event because its replay failed, and it refuses every event from then on. The exception propagates out of `accept(..)`. |
+| `NOT_DELIVERABLE` | The filter threw instead of answering, or the `CatchupThenPushSubscriptionModel` in front of the handler refused the event without its catch-up having failed. The exception propagates out of `accept(..)` either way. |
+| `REFUSED` | The `CatchupThenPushSubscriptionModel` in front of the handler refused the event because its catch-up failed, and it refuses every event from then on. A live buffer that is full during the catch-up fails it this way, for the event that found it full. The exception propagates out of `accept(..)`. |
 
 Don't base a broker acknowledgement on what the observer is told. The observer is told `DELIVERED` even when the handler threw, and, behind a `CatchupThenPushSubscriptionModel`, when `accept(..)` only buffered the event. Base it on the outcome that `acceptOrDefer(..)` returns, described below. [Consuming from a broker](/docs/stores/brokers/#consuming-from-a-broker) says what to do with each outcome.
 
 A broker listener that can redeliver a message should call `acceptOrDefer(CloudEvent)` instead of `accept(..)`. It routes the event the same way, except that a `CatchupThenPushSubscriptionModel` in front that hasn't reached live delivery yet refuses the event instead of buffering it, and reports `DEFERRED`.
 
-Plain `accept(..)` buffers that event and reports `DELIVERED` before the handler has applied it. That's right for the in-memory event store, because its listener never offers the same event a second time. When the buffer is full it throws instead, and while the catch-up is stopped it drops the event and reports `DEFERRED`.
+Plain `accept(..)` buffers that event during the replay and reports `DELIVERED` before the handler has applied it. That's right for the in-memory event store, because its listener never offers the same event a second time. While the catch-up is stopped, `accept(..)` drops the event and reports `DEFERRED`.
+
+Once the replay has ended, the catch-up delivers what it buffered before it goes live. A write to the in-memory event store that comes meanwhile waits on the writing thread until the catch-up has gone live, stopped or failed, so the catch-up goes live however fast you write. Don't write to the event store while holding a lock that the handler takes, since the write and the handler then wait for each other.
+
+When the buffer is full during the catch-up, `accept(..)` throws, and the catch-up fails, writes no marker and refuses every later event. So that write, and every later write to the in-memory event store, throws once the store has kept the event, and retrying such a write stores the event twice. The events buffered before the buffer filled up were reported `DELIVERED` and are never delivered. Cancel the subscription and subscribe again, and its replay delivers them from the store. An event that finds the buffer full before the replay has started fails nothing, since the replay reads it from the store. Only a catch-up that finds its marker and skips the replay fails for it.
 
 The reported outcome is what the routing did with the event, even when a `stop()`, a pause or a resume happens at the same moment. The report reuses the routing's own filter check and never checks again whether the model is running or the subscription is paused.
 
@@ -183,7 +187,7 @@ If the replay and the live feed overlap by more than `dedupCacheSize` events, an
 
 The second, `maxBufferedEvents`, caps the live events buffered during the replay, at 100000 by default. It is a fail-loud ceiling rather than a throttle. Only `accept(..)` fills it, since `acceptOrDefer(..)` refuses an event during the replay instead of buffering it.
 
-When the buffer is full, the in-memory event store's write call throws, even though the event is already stored. The `PushSubscriptionModel`'s `accept(events)` stops at that event and doesn't route any of the later events from the same write either, so the subscription can miss all of them. Pass `CatchupThenLiveOptions` to change either:
+When the buffer is full, the in-memory event store's write call throws, even though the event is already stored. The `PushSubscriptionModel`'s `accept(events)` stops at that event and doesn't route any of the later events from the same write either. The catch-up fails, and once you cancel the subscription and subscribe again, its replay delivers all of them from the store. Pass `CatchupThenLiveOptions` to change either:
 
 ```java
 CatchupThenPushSubscriptionModel model = new CatchupThenPushSubscriptionModel(
