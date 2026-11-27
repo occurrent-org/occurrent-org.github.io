@@ -130,7 +130,7 @@ If you call `goLive()` after a stop, it also delivers the live copy of an event 
 
 If you call `goLive()` or `goLive(id)` while a catch-up of the same projection is still replaying, the call waits for that replay to end, and on the reactor stack its `Mono` completes then. If a catch-up of the projection fails while the call waits, the call throws an `IllegalStateException` whose cause is that failure, or its `Mono` errors with one. When the view itself makes the call while the feed is calling the view, to apply an event or in a callback such as `replayStarted()`, the call doesn't wait.
 
-On the blocking stack, a call made while the feed applies the events it held waits too, and returns once the feed is live. So don't call `goLive()`, `goLive(id)` or `catchUp()` while holding a lock that the view takes. The call waits for the feed to apply an event to the view, and applying it waits for the lock. A call from the view or handler of another blocking feed or catch-up subscription that comes while the feed applies the events it held returns without waiting.
+On the blocking stack, a call made while the feed applies the events it held or writes its marker waits too, and returns once the feed is live. That includes a `catchUp()`, `catchUp(id)` or `catchUpAll()` that finds the marker already written. So don't call any of them while holding a lock that the view takes. The call waits for the feed to apply an event to the view, and applying it waits for the lock. Release the lock first, or make the call from another thread that you don't wait for while you hold it. A call from the view or handler of another blocking feed or catch-up subscription that comes while the feed applies the events it held returns without waiting.
 
 On the blocking stack, a catch-up that fails on an interrupted thread isn't recorded as a failure, so `goLive()` and `goLive(id)` don't throw for it.
 
@@ -166,7 +166,7 @@ The feed matches the event against the filter the projection was registered with
 | :- | :- | :- |
 | `FILTERED` | The event doesn't match the filter. | Acknowledge it, since redelivering it gets the same answer. |
 | `DELIVERED` | The event matches, and the projection has applied it. | Acknowledge it. |
-| `DEFERRED` | The event matches but arrives before the projection is live. That covers an event fed before `catchUpAll()` or `goLive(id)` is called, one fed while the replay is running, and one fed after `stopCatchUp()` interrupted the replay. | Don't acknowledge it. [Hand it back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker), as for `HOLD`, until it comes back `DELIVERED`. That's safe any number of times. |
+| `DEFERRED` | The event matches but arrives before the projection is live. That covers an event fed before `catchUpAll()` or `goLive(id)` is called, one fed while the replay is running or while the feed applies the events it held, and one fed after `stopCatchUp()` interrupted the replay. | Don't acknowledge it. [Hand it back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker), as for `HOLD`, until it comes back `DELIVERED`. That's safe any number of times. |
 
 With no projection registered, `acceptOrDeferCloudEvent(..)` throws `IllegalStateException`, the same as `acceptAndWait(..)`.
 
@@ -183,7 +183,7 @@ On the reactor stack `acceptOrDeferCloudEvent(..)` returns a `Mono<RoutingOutcom
 
 Once the projection's catch-up has failed, every later `acceptOrDeferCloudEvent(..)` with an event that matches the filter throws an `IllegalStateException`, or on the reactor stack its `Mono` errors with one.
 
-`feed.isReadyForLiveDelivery()` is `false` both while the replay runs and after the catch-up has failed. `feed.refusesPermanently()` returns `true` only after the failure, so check it to tell the two apart.
+`feed.isReadyForLiveDelivery()` is `false` while the replay runs, while the feed applies the events it held, and after the catch-up has failed. `feed.refusesPermanently()` returns `true` only after the failure, so check it to tell the two apart.
 
 The same limits as the CloudEvent push apply, live-resume is the broker's job and delivery is at-least-once, so applying the same event twice must leave the read model unchanged. `startupMode = BACKGROUND` works here too, and a background replay reports its progress and any failure on the same `PushCatchupStatus` bean.
 
