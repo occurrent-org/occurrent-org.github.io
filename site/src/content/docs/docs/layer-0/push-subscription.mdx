@@ -109,7 +109,7 @@ A broker listener that can redeliver a message should call `acceptOrDefer(CloudE
 
 Plain `accept(..)` buffers that event during the replay and reports `DELIVERED` before the handler has applied it. That's right for the in-memory event store, because its listener never offers the same event a second time. While the catch-up is stopped, `accept(..)` drops the event and reports `DEFERRED`.
 
-Once the replay has ended, the catch-up delivers what it buffered before it goes live. A write to the in-memory event store that comes meanwhile waits on the writing thread until the catch-up has gone live, stopped or failed, so the catch-up goes live however fast you write. Don't write to the event store while holding a lock that the handler takes, since the write and the handler then wait for each other.
+Once the replay has ended, the catch-up delivers what it buffered before it goes live. A write to the in-memory event store that comes meanwhile waits on the writing thread until the catch-up has gone live, stopped or failed, so the catch-up goes live however fast you write. A write that the handler of a blocking catch-up subscription or feed makes meanwhile doesn't wait, and is delivered after what the catch-up buffered. Don't write to the event store while holding a lock that the handler takes, since the write and the handler then wait for each other.
 
 When the buffer is full during the catch-up, `accept(..)` throws, and the catch-up fails, writes no marker and refuses every later event. So that write, and every later write to the in-memory event store, throws once the store has kept the event, and retrying such a write stores the event twice. The events buffered before the buffer filled up were reported `DELIVERED` and are never delivered. Cancel the subscription and subscribe again, and its replay delivers them from the store. An event that finds the buffer full before the replay has started fails the catch-up too. The replay reads that event from the store, but a [projection that records its appends](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection) never records that event's append, so `waitUntilApplied` would time out for it.
 
@@ -360,6 +360,7 @@ On the blocking stack it also happens when:
 * the waiting thread was interrupted
 * another delivery of the same event was still running
 * `acceptAndWait(...)` was called from inside the projection, a view or another callback of the same feed while the feed wasn't live, since the thread would then wait for work it is holding up itself
+* `acceptAndWait(...)` was called while the feed wasn't live from inside the projection, view or handler of another blocking feed or catch-up subscription, since a catch-up of that one can be waiting for the thread, and two catch-ups whose handlers feed each other would wait for each other
 
 In that case, don't acknowledge the message. Hand it back to the broker instead, with `basicNack` and requeue as in the example above, or on Kafka as [handing a message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) describes.
 
@@ -378,7 +379,7 @@ So for an event the read model has to keep, do one of these instead:
 
 If you do call the feed from the projection, the two stacks behave differently.
 
-On the blocking stack, once the feed is live, the event is applied on the same thread before `acceptAndWait(...)` returns. During a replay, `acceptAndWait(...)` throws an `IllegalStateException` instead:
+On the blocking stack, once the feed is live, the event is applied on the same thread before `acceptAndWait(...)` returns. During a replay, and while the feed applies the events it held during the replay, `acceptAndWait(...)` throws an `IllegalStateException` instead:
 
 * If the exception leaves the projection, the catch-up fails. A failed catch-up writes no catch-up marker, the record that the catch-up finished, so the next start replays the same history and fails the same way.
 * If the projection catches the exception, the event isn't applied.
