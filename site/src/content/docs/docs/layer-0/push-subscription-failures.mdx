@@ -130,6 +130,8 @@ If you call `goLive()` after a stop, it also delivers the live copy of an event 
 
 If you call `goLive()` or `goLive(id)` while a catch-up of the same projection is still replaying, the call waits for that replay to end, and on the reactor stack its `Mono` completes then. If a catch-up of the projection fails while the call waits, the call throws an `IllegalStateException` whose cause is that failure, or its `Mono` errors with one. When the view itself makes the call while the feed is calling the view, to apply an event or in a callback such as `replayStarted()`, the call doesn't wait.
 
+On the blocking stack, a call made while the feed applies the events it held waits too, and returns once the feed is live. So don't call `goLive()`, `goLive(id)` or `catchUp()` while holding a lock that the view takes. The call waits for the feed to apply an event to the view, and applying it waits for the lock. A call from the view or handler of another blocking feed or catch-up subscription that comes while the feed applies the events it held returns without waiting.
+
 On the blocking stack, a catch-up that fails on an interrupted thread isn't recorded as a failure, so `goLive()` and `goLive(id)` don't throw for it.
 
 ## Passing metadata with a live event
