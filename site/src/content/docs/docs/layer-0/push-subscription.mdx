@@ -111,7 +111,7 @@ Plain `accept(..)` buffers that event during the replay and reports `DELIVERED` 
 
 Once the replay has ended, the catch-up delivers what it buffered before it goes live. A write to the in-memory event store that comes meanwhile waits on the writing thread until the catch-up has gone live, stopped or failed, so the catch-up goes live however fast you write. Don't write to the event store while holding a lock that the handler takes, since the write and the handler then wait for each other.
 
-When the buffer is full during the catch-up, `accept(..)` throws, and the catch-up fails, writes no marker and refuses every later event. So that write, and every later write to the in-memory event store, throws once the store has kept the event, and retrying such a write stores the event twice. The events buffered before the buffer filled up were reported `DELIVERED` and are never delivered. Cancel the subscription and subscribe again, and its replay delivers them from the store. An event that finds the buffer full before the replay has started fails nothing, since the replay reads it from the store. Only a catch-up that finds its marker and skips the replay fails for it.
+When the buffer is full during the catch-up, `accept(..)` throws, and the catch-up fails, writes no marker and refuses every later event. So that write, and every later write to the in-memory event store, throws once the store has kept the event, and retrying such a write stores the event twice. The events buffered before the buffer filled up were reported `DELIVERED` and are never delivered. Cancel the subscription and subscribe again, and its replay delivers them from the store. An event that finds the buffer full before the replay has started fails the catch-up too. The replay reads that event from the store, but a [projection that records its appends](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection) never records that event's append, so `waitUntilApplied` would time out for it.
 
 The reported outcome is what the routing did with the event, even when a `stop()`, a pause or a resume happens at the same moment. The report reuses the routing's own filter check and never checks again whether the model is running or the subscription is paused.
 
@@ -185,7 +185,7 @@ At the default of 10000 the two caches together hold up to 20000 events, twice t
 
 If the replay and the live feed overlap by more than `dedupCacheSize` events, an event can reach your handler twice, so make sure that applying an event a second time doesn't change your read model.
 
-The second, `maxBufferedEvents`, caps the live events buffered during the replay, at 100000 by default. It is a fail-loud ceiling rather than a throttle. Only `accept(..)` fills it, since `acceptOrDefer(..)` refuses an event during the replay instead of buffering it.
+The second, `maxBufferedEvents`, caps the live events buffered until the catch-up has delivered them, at 100000 by default. It is a fail-loud ceiling rather than a throttle. Only `accept(..)` fills it, since `acceptOrDefer(..)` refuses an event during the replay instead of buffering it.
 
 When the buffer is full, the in-memory event store's write call throws, even though the event is already stored. The `PushSubscriptionModel`'s `accept(events)` stops at that event and doesn't route any of the later events from the same write either. The catch-up fails, and once you cancel the subscription and subscribe again, its replay delivers all of them from the store. Pass `CatchupThenLiveOptions` to change either:
 
