@@ -364,6 +364,8 @@ On the blocking stack it also happens when:
 
 In that case, don't acknowledge the message. Hand it back to the broker instead, with `basicNack` and requeue as in the example above, or on Kafka as [handing a message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) describes.
 
+A projection, view or handler of another blocking feed or catch-up subscription has no message to hand back, and the call stays refused while the feed isn't live. So write the event to the event store instead of calling `acceptAndWait(...)`, and the feed gets it the way it gets its other events. If the exception leaves that handler during its own catch-up, that catch-up fails for good, and its feed or subscription refuses every later event. Don't feed the event from another thread either, since nothing feeds it again when that call throws, and the event is lost.
+
 A long replay keeps the listener waiting. A Kafka consumer that waits past its `max.poll.interval.ms`, 5 minutes by default, is taken out of its group and the record is delivered again. RabbitMQ delivers a message again once a consumer has held on to it without acknowledging it for longer than `consumer_timeout`, 30 minutes by default. In both cases the event is delivered again rather than lost.
 
 ## Feeding events from inside the projection
