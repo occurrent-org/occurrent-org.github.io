@@ -362,9 +362,13 @@ On the blocking stack it also happens when:
 * `acceptAndWait(...)` was called from inside the projection, a view or another callback of the same feed while the feed wasn't live, since the thread would then wait for work it is holding up itself
 * `acceptAndWait(...)` was called while the feed wasn't live from inside the projection, view or handler of another blocking feed or catch-up subscription, since a catch-up of that one can be waiting for the thread, and two catch-ups whose handlers feed each other would wait for each other
 
-In that case, don't acknowledge the message. Hand it back to the broker instead, with `basicNack` and requeue as in the example above, or on Kafka as [handing a message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) describes.
+When a broker listener gets the exception, it doesn't acknowledge the message. It hands it back to the broker instead, with `basicNack` and requeue as in the example above, or on Kafka as [handing a message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) describes.
 
-A projection, view or handler of another blocking feed or catch-up subscription has no message to hand back, and the call stays refused while the feed isn't live. So write the event to the event store instead of calling `acceptAndWait(...)`, and the feed gets it the way it gets its other events. If the exception leaves that handler during its own catch-up, that catch-up fails for good, and its feed or subscription refuses every later event. Don't feed the event from another thread either, since nothing feeds it again when that call throws, and the event is lost.
+A projection, view or handler of another blocking feed or catch-up subscription has no message to hand back, and the call stays refused while the feed isn't live. Write the event to the event store instead of calling `acceptAndWait(...)`. The feed then gets it when its events come from that store, through its replay and a broker listener. A subscription to the in-memory event store runs on the thread that writes, so one that passes the written event on to the feed is refused the same way. A feed whose events come from somewhere else, such as one that goes live with `goLive()` and no catch-up, doesn't get the event from the store, and no call on the feed takes the event from that code until the feed is live.
+
+The code that writes the event runs again each time the event it reacts to is delivered again, by a replay or a broker redelivery for example. So make the write conditional on that event, by writing to a stream named after its id with `WriteCondition.streamVersionEq(0)` for example, and treat a `WriteConditionNotFulfilledException` as the event already written. A write that throws can still have stored the event, on the in-memory event store when a subscription to it throws for the event, so after a throw write it again on the same condition.
+
+If that handler lets the exception escape while it applies a replayed event, or one its catch-up held, that catch-up can fail for good, and its feed or subscription then refuses every later event. Don't feed the event from another thread that the handler doesn't wait for either, since nothing feeds it again when that call throws, and the event is lost.
 
 A long replay keeps the listener waiting. A Kafka consumer that waits past its `max.poll.interval.ms`, 5 minutes by default, is taken out of its group and the record is delivered again. RabbitMQ delivers a message again once a consumer has held on to it without acknowledging it for longer than `consumer_timeout`, 30 minutes by default. In both cases the event is delivered again rather than lost.
 
@@ -377,13 +381,13 @@ The feed doesn't store an event fed this way. It only applies it to the projecti
 So for an event the read model has to keep, do one of these instead:
 
 * Apply its effect in the projection itself, when only this read model needs it.
-* Write it to the event store through your application service, when other parts of the system should see it too. It then reaches the feed like any other event.
+* Write it to the event store through your application service, when other parts of the system should see it too. It then reaches the feed when the feed's events come from that store. The projection runs again on every replay, so make that write conditional on the event it reacts to, and write it again after a throw, as [when `acceptAndWait(...)` returns](/docs/layer-0/push-subscription/#when-acceptandwait-returns) describes for a handler of another feed.
 
 If you do call the feed from the projection, the two stacks behave differently.
 
 On the blocking stack, once the feed is live, the event is applied on the same thread before `acceptAndWait(...)` returns. During a replay, and while the feed applies the events it held during the replay, `acceptAndWait(...)` throws an `IllegalStateException` instead:
 
-* If the exception leaves the projection, the catch-up fails. A failed catch-up writes no catch-up marker, the record that the catch-up finished, so the next start replays the same history and fails the same way.
+* If the projection lets the exception escape while it applies a replayed or held event, the catch-up can fail. A failed catch-up writes no catch-up marker, the record that the catch-up finished, so the next start replays the same history and fails the same way.
 * If the projection catches the exception, the event isn't applied.
 
 The projection can't ask the feed whether a replay is running. A view that implements `ReplayAware` is told when a replay starts and ends, so it can skip the call during a replay, but then a read model rebuilt by a replay lacks every event it skipped.
