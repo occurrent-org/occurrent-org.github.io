@@ -38,9 +38,13 @@ RabbitMqCloudEventSource source = RabbitMqCloudEventSource.builder(rabbitConnect
         .build();
 ```
 
-Build the source before delivery to its model or feed starts. Delivery starts with the first subscription on the `PushSubscriptionModel`, made directly or through a `CatchupThenPushSubscriptionModel`, or with a call to `catchUp(id)`, `catchUpAll()` or `goLive(id)` on the `DomainEventFeed`.
+`build()` declares the queue and its bindings, and RabbitMQ delivers a message only to the queues bound when it's published, so an event published before they exist never reaches the source.
 
-`build()` declares the queue and its bindings, and RabbitMQ delivers a message only to the queues bound when it's published, so an event published before they exist never reaches the source. With `declareTopology(false)`, whoever owns the topology has to create them before delivery starts.
+A blocking catch-up doesn't read the event store until its model or feed is told the source is in place. That covers a `CatchupThenPushSubscriptionModel`, and `catchUp(id)` or `catchUpAll()` on a `DomainEventFeed`. The source tells it by calling `liveFeedReady()` on the `PushSubscriptionModel` or the `DomainEventFeed`, at the end of `build()`, once the queue is bound. So the replay reads every event published before the bind, whether the source is built before or after the catch-up starts. On a `DomainEventFeed`, `catchUp(id)` and `catchUpAll()` wait on the calling thread, so build the source first or on another thread.
+
+In Spring Boot, a `@Projection`, `@Saga` or other annotated subscription that would wait for its catch-up, and finds the source isn't built yet, catches up in the background instead and logs a warning that names it.
+
+Build the source first when nothing replays in front of it, for a subscription on the `PushSubscriptionModel` with no catch-up, or a `DomainEventFeed` taken live with `goLive(id)`. Delivery to those starts with the subscription or the call, and an event published before the bind never arrives. With `declareTopology(false)`, the source declares nothing, so whoever owns the topology has to create the queue and its bindings before the source is built.
 
 Behind a `CatchupThenPushSubscriptionModel`, also pass `readinessSource(catchupThenPush::isReadyForLiveDelivery)` to the builder. The source then stops pulling messages while the replay runs. That only saves round trips to the broker, because a message that arrives before the catch-up has reached live delivery is reported `DEFERRED` and never acknowledged either way.
 
