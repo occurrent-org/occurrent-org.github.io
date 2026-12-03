@@ -173,7 +173,7 @@ ProjectionRunner.agnostic(model, cloudEventConverter)
         .project("order-status", orderStatusProjection(), repository);
 ```
 
-On the blocking stack the replay doesn't read the event store until whatever feeds `pushModel` calls `pushModel.liveFeedReady()`. The RabbitMQ and Kafka sources make that call when they're built. A feeder you write yourself, such as an HTTP endpoint or `new InMemoryEventStore(pushModel::accept)`, makes it once, as soon as it can hand events to the model. Until then the replay reads nothing, `isReadyForLiveDelivery(id)` answers `false`, and the model logs a warning every 10 seconds that names `liveFeedReady()`. A blocking `DomainEventFeed` has the same method.
+On the blocking stack the replay doesn't read the event store until whatever feeds `pushModel` calls `pushModel.liveFeedReady()`. The RabbitMQ and Kafka sources make that call when they're built. A feeder you write yourself, such as an HTTP endpoint or `new InMemoryEventStore(pushModel::accept)`, makes it once, as soon as it can hand events to the model. Until then the replay reads nothing, `isReadyForLiveDelivery(id)` answers `false`, and the model logs a warning every 10 seconds that names `liveFeedReady()`. Meanwhile `accept(..)` buffers the events for the catch-up, and once the buffer holds `maxBufferedEvents`, 100,000 by default, the catch-up fails for good and `accept(..)` throws for every later event the subscription would receive. A `stop()`, `cancelSubscription(id)` or `shutdown()` ends the wait without a replay. A blocking `DomainEventFeed` has the same method.
 
 Two settings control the handover, and both have defaults.
 
@@ -244,7 +244,7 @@ public void onMessage(OrderEvent event) {
 
 For a new or rebuilt projection that also needs to catch up, use `CatchupProjectionFeed`. Live events are still applied as domain events, and only the one-time catch-up reads the event store and converts each replayed event once.
 
-`CatchupProjectionFeed.create(...)` takes the feed's id, the projection, its repository, the event store, the CloudEvent converter, a function that returns an event's id, and the `CheckpointStorage` that records that the catch-up finished. Your listener passes each event to `acceptAndWait(event)`, called `accept(event)` before 0.34.0, or to `acceptAndWait(metadata, event)` when the message also includes the stream id, version or position. `catchUp()` replays the projection's history and then goes live, or goes live right away when the `CheckpointStorage` records that an earlier catch-up finished. On the blocking stack it runs on the thread that calls it, so call it from a thread other than the listener's:
+`CatchupProjectionFeed.create(...)` takes the feed's id, the projection, its repository, the event store, the CloudEvent converter, a function that returns an event's id, and the `CheckpointStorage` that records that the catch-up finished. Your listener passes each event to `acceptAndWait(event)`, called `accept(event)` before 0.34.0, or to `acceptAndWait(metadata, event)` when the message also includes the stream id, version or position. `catchUp()` replays the projection's history and then goes live, or goes live right away when the `CheckpointStorage` records that an earlier catch-up finished. On the blocking stack it runs on the thread that calls it, and replays nothing until `liveFeedReady()` has been called, so call both once the listener is wired, from a thread other than the listener's:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -260,6 +260,7 @@ For a new or rebuilt projection that also needs to catch up, use `CatchupProject
 
     // Once the listener is wired, on a thread other than the listener's
     void startFeed() {
+        feed.liveFeedReady();   // the listener can now receive events
         feed.catchUp();
     }
     ```
@@ -278,6 +279,7 @@ For a new or rebuilt projection that also needs to catch up, use `CatchupProject
 
     // Once the listener is wired, on a thread other than the listener's
     fun startFeed() {
+        feed.liveFeedReady()   // the listener can now receive events
         feed.catchUp()
     }
     ```
