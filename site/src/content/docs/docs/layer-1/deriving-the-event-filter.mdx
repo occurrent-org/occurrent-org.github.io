@@ -11,7 +11,7 @@ import { TabItem, Tabs } from "@astrojs/starlight/components";
 
 A projection, a snapshot view, a saga, a subscription and a query all say which event types they handle, and Occurrent turns that list into the filter that selects events for them. An application service's `ExecuteFilter` and a `DcbCriteriaBuilder` criterion name event types the same way. There is no separate list of subscribed types to keep in sync with the handlers.
 
-A sealed type is expanded into every concrete type it permits, all the way down, and the filter names those concrete types. A projection with one handler on a sealed `OrderEvent` asks for `OrderPlaced` and `PaymentReserved`, and receives the concrete events stored under that hierarchy:
+A sealed type is expanded into every concrete type it permits, all the way down, so it selects more than the type you named. A projection with one handler on a sealed `OrderEvent` asks for `OrderEvent`, `OrderPlaced` and `PaymentReserved`, and receives the concrete events stored under that hierarchy:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -48,7 +48,7 @@ A sealed type is expanded into every concrete type it permits, all the way down,
   </TabItem>
 </Tabs>
 
-The filter doesn't name `OrderEvent` itself, since no event has a sealed interface or an abstract class as its class, so deriving the filter never asks the converter for the CloudEvent type of `OrderEvent`. An event stored under the type of `OrderEvent` itself isn't selected. To read them together with the others, set an [explicit filter](#set-an-explicit-filter) or build the criterion yourself from `OrderEvent` and every concrete type, for example `DcbCriteria.types("OrderEvent", "OrderPlaced", "PaymentReserved")`. Naming `OrderEvent` alone would drop the events stored under the concrete types.
+When the converter throws a `RuntimeException` for `OrderEvent`, because it maps only the concrete events, the filter leaves `OrderEvent` out instead of failing.
 
 When Occurrent can't find the concrete types, it refuses the declaration with an `IllegalArgumentException` that names the type. That happens for these declared types:
 
@@ -83,9 +83,7 @@ A refusal is thrown when the filter is derived, and each place derives it at a d
 | `ExecuteFilter.type(..)` or `includeTypes(..)`, and Kotlin's `ExecuteFilters` equivalents | each application service `execute(..)` call given that filter |
 | `DcbCriteriaBuilder.type(..)` or `types(..)` | that call |
 
-`ExecuteFilter.excludeTypes(..)` excludes more instead of refusing, because excluding a supertype has to exclude everything under it. It excludes every concrete type it can find at or below the declared type by following `permits` clauses. A type it can't reach that way stays in the read.
-
-`excludeTypes(..)` excludes the declared type's own CloudEvent type only when it can't find all the concrete types below it. So an event stored under the type of a sealed interface or abstract class whose concrete types it all finds stays in the read.
+`ExecuteFilter.excludeTypes(..)` excludes more instead of refusing, because excluding a supertype has to exclude everything under it. It excludes the declared type and every concrete type it can find below it by following `permits` clauses. A type it can't reach that way stays in the read.
 
 `excludeTypes(..)` refuses an array or a primitive type. It also refuses an interface or a non-sealed abstract class with nothing concrete found below it, since no event is stored under that type's own name with the mappers Occurrent ships.
 
