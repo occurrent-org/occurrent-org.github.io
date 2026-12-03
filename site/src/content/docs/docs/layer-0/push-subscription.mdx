@@ -173,6 +173,8 @@ ProjectionRunner.agnostic(model, cloudEventConverter)
         .project("order-status", orderStatusProjection(), repository);
 ```
 
+On the blocking stack the replay doesn't read the event store until whatever feeds `pushModel` calls `pushModel.liveFeedReady()`. The RabbitMQ and Kafka sources make that call when they're built. A feeder you write yourself, such as an HTTP endpoint or `new InMemoryEventStore(pushModel::accept)`, makes it once, as soon as it can hand events to the model. Until then the replay reads nothing, `isReadyForLiveDelivery(id)` answers `false`, and the model logs a warning every 10 seconds that names `liveFeedReady()`. A blocking `DomainEventFeed` has the same method.
+
 Two settings control the handover, and both have defaults.
 
 The first, `dedupCacheSize`, sets how many recently delivered events the handover remembers by id and source. That's how an event that both the replay and the live feed deliver reaches your handler only once. The handover keeps two of these caches. One holds events the replay delivered, and one holds events delivered live. `dedupCacheSize` is the size of each.
