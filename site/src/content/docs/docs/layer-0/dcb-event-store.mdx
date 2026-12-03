@@ -71,6 +71,60 @@ A `DcbCriteria` describes which events belong to a boundary. Build one alternati
   </TabItem>
 </Tabs>
 
+`DcbCriteria.tagsAnyOf(course, student)` takes no types, so it matches every event tagged with the course or the student. To read only some types by either tag, call `tagsAnyOf` on a criterion instead. It keeps the criterion's types, tags and excluded types in every alternative and adds one of the tags to each, so `DcbCriteria.types("StudentEnrolledInCourse", "StudentUnenrolledFromCourse").tagsAnyOf(course, student)` is the same criteria as an `anyOf` with one alternative per tag that repeats the types. `tags(...)` replaces a criterion's tags, while `tagsAnyOf(...)` adds to them, so `tags(tenant).tagsAnyOf(course, student)` matches an event with the tenant tag and either the course or the student tag.
+
+Every tag gets all of the criterion's types. When the course needs other types than the student, write two criteria and combine them with `DcbCriteria.anyOf(...)`.
+
+<Tabs syncKey="lang">
+  <TabItem label="Java">
+    ```java
+    Tag tenant = Tag.of("tenant", tenantId);
+
+    // These types, tagged with the course or the student
+    DcbCriteria enrollments = DcbCriteria.types("StudentEnrolledInCourse", "StudentUnenrolledFromCourse").tagsAnyOf(course, student);
+
+    // The same criteria written with anyOf, repeating the types for each tag
+    DcbCriteria sameEnrollments = DcbCriteria.anyOf(
+            DcbCriteria.types("StudentEnrolledInCourse", "StudentUnenrolledFromCourse").tags(course),
+            DcbCriteria.types("StudentEnrolledInCourse", "StudentUnenrolledFromCourse").tags(student)
+    );
+
+    // The tenant tag, and the course or the student tag
+    DcbCriteria tenantEnrollments = DcbCriteria.types("StudentEnrolledInCourse", "StudentUnenrolledFromCourse").tags(tenant).tagsAnyOf(course, student);
+
+    // Enrollments by course, but registrations by student, need two criteria
+    DcbCriteria courseEnrollmentsAndStudentRegistrations = DcbCriteria.anyOf(
+            DcbCriteria.type("StudentEnrolledInCourse").tags(course),
+            DcbCriteria.type("StudentRegistered").tags(student)
+    );
+    ```
+  </TabItem>
+
+  <TabItem label="Kotlin">
+    ```kotlin
+    val tenant = Tag.of("tenant", tenantId)
+
+    // These types, tagged with the course or the student
+    val enrollments = DcbCriteria.types("StudentEnrolledInCourse", "StudentUnenrolledFromCourse").tagsAnyOf(course, student)
+
+    // The same criteria written with anyOf, repeating the types for each tag
+    val sameEnrollments = DcbCriteria.anyOf(
+        DcbCriteria.types("StudentEnrolledInCourse", "StudentUnenrolledFromCourse").tags(course),
+        DcbCriteria.types("StudentEnrolledInCourse", "StudentUnenrolledFromCourse").tags(student)
+    )
+
+    // The tenant tag, and the course or the student tag
+    val tenantEnrollments = DcbCriteria.types("StudentEnrolledInCourse", "StudentUnenrolledFromCourse").tags(tenant).tagsAnyOf(course, student)
+
+    // Enrollments by course, but registrations by student, need two criteria
+    val courseEnrollmentsAndStudentRegistrations = DcbCriteria.anyOf(
+        DcbCriteria.type("StudentEnrolledInCourse").tags(course),
+        DcbCriteria.type("StudentRegistered").tags(student)
+    )
+    ```
+  </TabItem>
+</Tabs>
+
 The type names above are strings, which is convenient but unchecked. If you would rather build criteria from your event classes, a `DcbCriteriaBuilder` maps each class to its CloudEvent type name for you. Construct one from a `CloudEventConverter` (or a `CloudEventTypeMapper`), then call `type(...)`, `types(...)`, `tags(...)`, `tagsAnyOf(...)`, `anyOf(...)`, or `all()` on it with event classes in place of the type strings. It produces the same `DcbCriteria`, only spelled with `Class` references, and it is what the DCB DSL uses under the hood through its `criteria()` helper.
 
 <Tabs syncKey="lang">
@@ -101,6 +155,9 @@ The type names above are strings, which is convenient but unchecked. If you woul
     // Multiple types in one alternative (any-of), reified or via KClass
     val enrollmentOrUnenrollment = c.types<StudentEnrolledInCourse, StudentUnenrolledFromCourse>()
     val enrollmentOrUnenrollmentByClass = c.types(StudentEnrolledInCourse::class, StudentUnenrolledFromCourse::class)
+
+    // The same types, tagged with the course or the student
+    val enrollmentsByCourseOrStudent = c.types<StudentEnrolledInCourse, StudentUnenrolledFromCourse>().tagsAnyOf(course, student)
 
     // Seed the builder with a shared boundary, then add query-specific types.
     // This refines the boundary's tags with these types, it does not OR across alternatives.
