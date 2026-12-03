@@ -48,7 +48,7 @@ A sealed type is expanded into every concrete type it permits, all the way down,
   </TabItem>
 </Tabs>
 
-The filter doesn't name `OrderEvent` itself, since no event has a sealed interface or an abstract class as its class, so deriving the filter never asks the converter for the CloudEvent type of `OrderEvent`. An event stored under the type of `OrderEvent` itself isn't selected. To read such events, name that type yourself with an [explicit filter](#set-an-explicit-filter) or with `DcbCriteria.type("OrderEvent")`.
+The filter doesn't name `OrderEvent` itself, since no event has a sealed interface or an abstract class as its class, so deriving the filter never asks the converter for the CloudEvent type of `OrderEvent`. An event stored under the type of `OrderEvent` itself isn't selected. To read them together with the others, set an [explicit filter](#set-an-explicit-filter) or build the criterion yourself from `OrderEvent` and every concrete type, for example `DcbCriteria.types("OrderEvent", "OrderPlaced", "PaymentReserved")`. Naming `OrderEvent` alone would drop the events stored under the concrete types.
 
 When Occurrent can't find the concrete types, it refuses the declaration with an `IllegalArgumentException` that names the type. That happens for these declared types:
 
