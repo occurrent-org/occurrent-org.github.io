@@ -71,7 +71,7 @@ A `DcbCriteria` describes which events belong to a boundary. Build one alternati
   </TabItem>
 </Tabs>
 
-The type names above are strings, which is convenient but unchecked. If you would rather build criteria from your event classes, a `DcbCriteriaBuilder` maps each class to its CloudEvent type name for you. Construct one from a `CloudEventConverter` (or a `CloudEventTypeMapper`), then call `type(...)`, `types(...)`, `tags(...)`, `tagsAnyOf(...)`, `anyOf(...)`, or `all()` on it with event classes in place of the type strings. It produces the same `DcbCriteria`, only spelled with `Class` references, and it is what the DCB DSL uses under the hood through its `criteria()` helper.
+The type names above are strings, which is convenient but unchecked. If you would rather build criteria from your event classes, a `DcbCriteriaBuilder` maps each class to its CloudEvent type name for you. Construct one from a `CloudEventConverter` (or a `CloudEventTypeMapper`), then call `type(...)`, `types(...)`, `tags(...)`, `tagsAnyOf(...)`, `anyOf(...)`, or `all()` on it with event classes in place of the type strings. It produces the same `DcbCriteria`, only spelled with `Class` references, and it is what the DCB DSL uses under the hood through its `criteria()` helper. A criterion built this way reads an event only when the converter wrote it under the type `getCloudEventType` returns for the event's class, which [`GenericDcbApplicationService` checks on every append](/docs/layer-1/dcb-with-domain-events/#the-dcb-application-service).
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
