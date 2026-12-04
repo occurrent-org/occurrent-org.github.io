@@ -48,7 +48,9 @@ A sealed type is expanded into every concrete type it permits, all the way down,
   </TabItem>
 </Tabs>
 
-So the converter has to return a CloudEvent type for `OrderEvent` too. When `getCloudEventType` throws a `RuntimeException` for `OrderEvent`, because the converter maps only the concrete events, deriving the filter fails with an `IllegalStateException` that names `OrderEvent`. Return a type for `OrderEvent` from the converter, or declare `OrderPlaced` and `PaymentReserved` instead.
+So the converter has to return a CloudEvent type for `OrderEvent` too. When `getCloudEventType` throws a `RuntimeException` for `OrderEvent`, because the converter maps only the concrete events, deriving the filter fails with an `IllegalStateException` that names `OrderEvent`. Return a type for `OrderEvent` from the converter, and if events were already stored under a type for `OrderEvent`, return that one.
+
+Declare `OrderPlaced` and `PaymentReserved` instead only if no event was ever stored under a type for `OrderEvent`. A filter derived from them leaves that type out, so a subscription with that filter skips those events.
 
 When Occurrent can't find the concrete types, it refuses the declaration with an `IllegalArgumentException` that names the type. That happens for these declared types:
 
