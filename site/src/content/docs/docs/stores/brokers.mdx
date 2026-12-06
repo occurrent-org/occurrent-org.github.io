@@ -41,7 +41,7 @@ A sink publishes events to the broker, and a source consumes messages from it an
 
 Only the source touches the broker's topology. `CloudEventForwarder` and the sinks declare nothing at all, while a RabbitMQ source declares the queue it consumes from and binds that queue to the destinations it derived. A Kafka source creates no topic and only subscribes.
 
-`declareTopology(false)` on a RabbitMQ source turns the queue and binding declarations off, for a deployment where a platform team owns the whole topology.
+`declareTopology(false)` on a RabbitMQ source turns the queue and binding declarations off, for a deployment where a platform team owns the whole topology. The queue must then exist before `build()`, which checks for it with a passive declare and fails when it's missing.
 
 A replay always reads the event store, through [`CatchupThenPushSubscriptionModel`](/docs/layer-0/push-subscription/) or [`CatchupProjectionFeed`](/docs/layer-0/push-subscription/#feeding-domain-events-instead-of-cloudevents). A broker only has the messages it still retains, not the event store's history, and it can't find an event by its Occurrent position, so it can't support `StartAt` or a replay.
 

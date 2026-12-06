@@ -43,6 +43,8 @@ RabbitMqDomainEventSource<OrderEvent> orderStatusSource(RabbitMqDomainEventSourc
 
 The factory doesn't register the source as a Spring bean, so nothing closes it for you. Declaring it as a `@Bean` with `destroyMethod = "close"`, as above, has Spring close it at shutdown.
 
+Create every source on one owner as a non-lazy bean, as above. Spring then builds them all before any catch-up starts. A source built after a catch-up on its owner has read the event store fails its `build()`. [RabbitMQ and Kafka](/docs/stores/rabbitmq-and-kafka/) has the details.
+
 `RabbitMqCloudEventSourceFactory.forQueue(queue, pushModel)` is the CloudEvent-level factory. It also sets `readinessSource(..)` for you.
 
 When `pushModel` feeds a `@Projection` or `@Saga` with `source = PUSH`, the `RabbitMqCloudEventSource` that `forQueue(..)` builds checks whether that projection's or saga's catch-up is ready. Otherwise it treats the model as always ready.
