@@ -108,11 +108,12 @@ The capability-neutral [`@Subscription`](/docs/spring-boot/subscription-annotati
 
 ## Blocking subscription start position
 
-A subscription can be started at different locations in the event store. You define where to start when you start the subscription, by supplying an `org.occurrent.subscription.StartAt` instance. It has three options:
+A subscription can be started at different locations in the event store. You define where to start when you start the subscription, by supplying an `org.occurrent.subscription.StartAt` instance. It has these options:
 
 - `StartAt.now()` starts from the current time.
 - `StartAt.subscriptionModelDefault()` is the default if `StartAt` is not defined when calling `subscribe`.
 - `StartAt.checkpoint(<checkpoint>)` starts from `<checkpoint>`, a datastore-specific implementation of the `org.occurrent.subscription.Checkpoint` interface, which provides the start position as a `String`.
+- `StartAt.dynamic(<supplier>)` calls the `Supplier<StartAt>`, or the `Function<SubscriptionModelContext, StartAt>`, each time the model needs a start position, so the position can change during the life of the subscription model. It could return the latest checkpoint from a checkpoint storage.
 
 You may want to store the `String` returned by a `Checkpoint` in a database so that you can resume a subscription from the last processed checkpoint on application restart. You can do this any way you like, but for most cases you should consider whether a [checkpoint storage](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) suits your needs. If not, you can still look at them for inspiration on how to write your own.
 

@@ -84,7 +84,7 @@ A subscription that starts from the present needs MongoDB's current operation ti
 
 Note that you can provide a [filter](/docs/layer-0/reactive-subscriptions/#reactive-subscription-filters), [start position](/docs/layer-0/reactive-subscriptions/#reactive-subscription-start-position) and [checkpoint persistence](/docs/layer-0/reactive-subscriptions/#reactive-subscription-checkpoint-storage) for this subscription implementation.
 
-`ReactorMongoSubscriptionModel` retries a failing action with the same `RetryStrategy` [the blocking stack uses](/docs/stores/retry/#retry-configuration-blocking), instead of ending the subscription on the first failure. `subscribe(..)` throws `UnsupportedSubscriptionFilterException` for a filter it can't apply.
+`ReactorMongoSubscriptionModel` retries a failing action with the same `RetryStrategy` [the blocking stack uses](/docs/stores/retry/#retry-configuration-blocking), instead of ending the subscription on the first failure (since 0.32.0). `subscribe(..)` throws `UnsupportedSubscriptionFilterException` for a filter it can't apply.
 
 A subscription started with `StartAt.now()`, or without a `StartAt`, starts from the moment `subscribe(..)` is called. For the plain `Flux` from `subscribe(filter, startAt)`, it's the moment you subscribe to the `Flux`. An event written right after `subscribe(..)` returns is delivered.
 

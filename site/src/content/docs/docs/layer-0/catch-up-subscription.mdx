@@ -170,7 +170,7 @@ That makes some events arrive twice, so a `CatchupSubscriptionModel` keeps an in
 
 If the cache is too small, duplicate events reach the wrapped model. Make your action safe to run twice on the same event, and a duplicate does no harm.
 
-A catch-up from the beginning or from a position hands over on the global `position`. A catch-up from a specific point in time hands over on time, since a timestamp has no position to map to. With no valid start position, `StreamCatchupSubscriptionModel` and `DcbCatchupSubscriptionModel` throw an `IllegalStateException`, so configure one.
+Since 0.30.0, a catch-up from the beginning or from a position hands over on the global `position`. A catch-up from a specific point in time hands over on time, since a timestamp has no position to map to. With no valid start position, `StreamCatchupSubscriptionModel` and `DcbCatchupSubscriptionModel` throw an `IllegalStateException`, so configure one.
 
 A `CatchupSubscriptionModel` can be configured to store the checkpoint in the supplied storage (see example above) so that, if the application crashes during replay mode, it doesn't need to start replaying from the beginning again. Note that if you don't want checkpoint persistence during replay, you can disable this by doing `new CatchupSubscriptionModelConfig(dontUseCheckpointStorage())`.
 

@@ -109,11 +109,12 @@ The capability-scoped filters (`StreamSubscriptionFilter`, `AgnosticSubscription
 
 ## Reactive subscription start position
 
-A subscription can be started at different locations in the event store. You define where to start when you start the subscription, by supplying an `org.occurrent.subscription.StartAt` instance. It has three options:
+A subscription can be started at different locations in the event store. You define where to start when you start the subscription, by supplying an `org.occurrent.subscription.StartAt` instance. It has these options:
 
 - `StartAt.now()` starts from the current time.
 - `StartAt.subscriptionModelDefault()` is the default if `StartAt` is not defined when calling the `subscribe` function.
 - `StartAt.checkpoint(<checkpoint>)` starts from `<checkpoint>`, a datastore-specific implementation of the `org.occurrent.subscription.Checkpoint` interface, which provides the start position as a `String`.
+- `StartAt.dynamic(<supplier>)` calls the `Supplier<StartAt>`, or the `Function<SubscriptionModelContext, StartAt>`, each time the model needs a start position, so the position can change during the life of the subscription model. It could return the latest checkpoint from a checkpoint storage.
 
 You may want to store the `String` returned by a `Checkpoint` in a database so that you can resume a subscription from the last processed checkpoint on application restart. You can do this any way you like, but for most cases you should consider whether a [checkpoint storage](/docs/layer-0/reactive-subscriptions/#reactive-subscription-checkpoint-storage) suits your needs. If not, you can still look at them for inspiration on how to write your own.
 
@@ -186,7 +187,7 @@ Keeps `Checkpoint` instances in a `ConcurrentHashMap`, in the `org.occurrent.sub
 
 <Dependency artifact="occurrent-subscription-api-reactor" />
 
-`ReactorCheckpointStorage` retries a MongoDB error that may succeed on a second try (a timeout or a lost connection) while reading, saving or deleting a checkpoint. It uses exponential backoff, 100 ms up to 2 seconds like `SpringMongoCheckpointStorage` on the blocking stack, and rethrows the original failure after 5 attempts. Pass your own `reactor.util.retry.Retry` to the three-argument constructor to change it.
+Since 0.33.0, `ReactorCheckpointStorage` retries a MongoDB error that may succeed on a second try (a timeout or a lost connection) while reading, saving or deleting a checkpoint. It uses exponential backoff, 100 ms up to 2 seconds like `SpringMongoCheckpointStorage` on the blocking stack, and rethrows the original failure after 5 attempts. Pass your own `reactor.util.retry.Retry` to the three-argument constructor to change it.
 
 If you want to roll your own implementation (feel free to contribute to the project if you do) you can depend on the "reactive subscription API" which contains the `CheckpointStorage` interface:
 

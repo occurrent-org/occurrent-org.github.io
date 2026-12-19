@@ -91,7 +91,7 @@ The reactor `DcbSubscriptionModel` differs from its blocking counterpart. Its un
 
 ## `SubscriptionModelCapability`
 
-`SubscriptionModelCapability` is the root marker interface on both stacks, and every capability facet on this page extends it. `findIn(..)` takes a `SubscriptionModelCapability`, so you can't probe something outside this hierarchy. A `SubscriptionModel` reference passes straight through.
+`SubscriptionModelCapability` is the root marker interface on both stacks, and every capability facet on this page extends it. `findIn(..)` takes a `SubscriptionModelCapability`, so you can't probe something outside this hierarchy. A `SubscriptionModel` reference passes straight through. `findIn(..)` was called `of(Object)` before 0.33.0.
 
 ## Asking the model instead of naming a facet
 

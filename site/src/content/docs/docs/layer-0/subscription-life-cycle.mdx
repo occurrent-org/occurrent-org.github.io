@@ -10,7 +10,7 @@ addedIn: "0.7.0"
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-Every subscription model on both stacks implements the `SubscriptionModelLifeCycle` interface. It supports cancelling, pausing and resuming individual subscriptions. You can also stop an entire subscription model temporarily (`stop`) and restart it later (`start`). That includes the [synchronous](/docs/layer-1/synchronous-subscriptions/#life-cycle) and [push](/docs/layer-0/push-subscription/#life-cycle) models, which can be stopped, paused and shut down exactly like a MongoDB-backed one.
+Every subscription model in Occurrent implements the `SubscriptionModelLifeCycle` interface, on the blocking and the reactor stack. It supports cancelling, pausing and resuming individual subscriptions. You can also stop an entire subscription model temporarily (`stop`) and restart it later (`start`). That includes the [synchronous](/docs/layer-1/synchronous-subscriptions/#life-cycle) and [push](/docs/layer-0/push-subscription/#life-cycle) models, which can be stopped, paused and shut down exactly like a MongoDB-backed one.
 
 Calling `start()` on a model that's already running is allowed. A second `start()` starts whatever isn't running and doesn't change the rest, including a subscription you paused with `pauseSubscription(id)`. So a leader election or a health check can call `start()` without checking `isRunning()` first.
 
