@@ -9,6 +9,10 @@ modules: [occurrent-broker-rabbitmq-blocking, occurrent-broker-kafka-blocking]
 
 import Dependency from "../../../../components/Dependency.astro";
 
+This page covers the RabbitMQ and Kafka sinks and sources that [Brokers](/docs/stores/brokers/) describes, and the delivery guarantees they give.
+
+## RabbitMQ
+
 <Dependency artifact="occurrent-broker-rabbitmq-blocking" />
 
 `RabbitMqDestination` has an exchange, a routing key and headers. `RabbitMqTopicExchangeDestinationResolver` publishes to one topic exchange and derives the routing key from the CloudEvent type:
@@ -44,17 +48,21 @@ Build the source before delivery to its model or feed starts. Delivery starts wi
 
 Behind a `CatchupThenPushSubscriptionModel`, also pass `readinessSource(catchupThenPush::isReadyForLiveDelivery)` to the builder. The source then stops pulling messages while the replay runs. That only saves round trips to the broker, because a message that arrives before the catch-up has reached live delivery is reported `DEFERRED` and never acknowledged either way.
 
-The source calls `acceptOrDefer(...)` rather than `accept(...)`. It routes the event the same way, but tells the model that the broker can send the event again later, so the model can refuse the event instead of holding on to it.
+The source calls `acceptOrDefer(...)` rather than `accept(...)`. It routes the event the same way, but tells the model that the broker can send the event again later.
 
 `acceptOrDefer(...)` returns a refusal as an outcome, `REFUSED` or `NOT_DELIVERABLE`, and throws only when the subscription's filter or handler throws. The source decides what to do with a message from the returned `RoutingOutcome` alone.
 
-The source handles each outcome as the table under [Consuming from a broker](/docs/stores/brokers/#consuming-from-a-broker) says. What it does with an exception from `acceptOrDefer(...)` is described below.
+The source handles each outcome as the table under [Consuming from a broker](/docs/stores/brokers/#consuming-from-a-broker) says:
 
-It holds a `DEFERRED` or `UNAVAILABLE` message unacknowledged, and its poll hands it back to RabbitMQ with `basicNack` and requeue, at most once per poll interval, one second by default. RabbitMQ then delivers it again. It stops consuming for good on `REFUSED`.
+| Outcome or failure | What the source does |
+| :- | :- |
+| `DELIVERED`, `FILTERED` | Acknowledges the message. |
+| `DEFERRED`, `UNAVAILABLE` | Doesn't acknowledge the message. Its poll hands it back to RabbitMQ with `basicNack` and requeue, at most once per poll interval (one second by default), and RabbitMQ delivers it again. |
+| `REFUSED` | Stops consuming for good. |
+| `NOT_DELIVERABLE`, a `RuntimeException` or `AssertionError` thrown out of `acceptOrDefer(...)`, a message that can't be rebuilt into a `CloudEvent` | Applies the configured `DeliveryFailurePolicy`. |
+| Any other `Error`, or a checked exception | Stops for good and closes its channel, which puts the message back on the queue. |
 
-Its configured `DeliveryFailurePolicy` handles `NOT_DELIVERABLE`, a `RuntimeException` or `AssertionError` thrown out of `acceptOrDefer(...)`, and a message that can't be rebuilt into a `CloudEvent`. Any other `Error`, or a checked exception, stops the source for good and closes its channel, which puts the message back on the queue.
-
-`onDeliveryFailure(DeliveryFailurePolicy)` picks that policy. `REDELIVER` is the default. It never acknowledges the original, and hands it back with `basicNack` and requeue on the next poll, the same pace as a held message. `PARK` needs a `parkingDestination(RabbitMqDestination)`. If you choose `PARK` without one, the source refuses to start.
+`onDeliveryFailure(DeliveryFailurePolicy)` picks that policy. `REDELIVER` is the default. It never acknowledges the original, and hands it back with `basicNack` and requeue on the next poll, the same pace as a held message. `PARK` needs a `parkingDestination(RabbitMqDestination)`. If you choose `PARK` without one, `build()` throws an `IllegalStateException`.
 
 Parking publishes the message to that destination and waits for its own publisher confirm. The source acknowledges the original only once that confirm arrives, the same order as for an ordinary delivery. So a message is acknowledged in exactly three cases, `DELIVERED`, `FILTERED`, and a confirmed park.
 
@@ -70,9 +78,9 @@ The RabbitMQ client calls every consumer on a connection from one pool of thread
 
 `close()` waits up to `closeTimeout(Duration)`, thirty seconds by default, for a delivery already being handled. A delivery it didn't finish was never acknowledged, so closing the channel puts it back on the queue and RabbitMQ delivers it again.
 
-`build()` retries opening its channel and declaring the queue, the bindings and the QoS, backing off from 100ms to 2 seconds over ten attempts, so a broker that is still starting doesn't fail your application's startup. `retryStrategy(RetryStrategy)` on the builder replaces that backoff, and your strategy then also decides which failures are retried.
+`build()` retries opening its channel and declaring the queue, the bindings and the prefetch limit (the QoS), backing off from 100 milliseconds to 2 seconds over ten attempts, so a broker that is still starting doesn't fail your application's startup. `retryStrategy(RetryStrategy)` on the builder replaces that backoff, and your strategy then also decides which failures are retried.
 
-It never creates or reconnects the `Connection` you gave it. A source keeps consuming after that connection recovers automatically, and a delivery that was being handled when it dropped is delivered again. On a `Connection` with automatic recovery turned off, the source stops instead.
+The source never creates or reconnects the `Connection` you gave it. A source keeps consuming after that connection recovers automatically, and a delivery that was being handled when it dropped is delivered again. On a `Connection` with automatic recovery turned off, the source stops instead.
 
 `RabbitMqDomainEventSource<E>` and `RabbitMqDomainEventSink<E>` are the domain-level counterparts. The source is built with `RabbitMqDomainEventSource.builder(connection, feed, queue)`, and the sink with `RabbitMqDomainEventSink.using(cloudEventSink, cloudEventConverter)`.
 
@@ -94,14 +102,14 @@ That guarantee assumes the topic's partition count is fixed before you start pro
 
 It keeps one stream's events of the same type in order, but not across types. Two events of the same stream with different types go to two different topics, so they were never on the same partition. Choose it when you want to set retention or scale consumers separately for each event type, and either each stream only has events of one type or you can live with that weaker ordering.
 
-`KafkaCloudEventSink` requires `acks=all` in its producer config. It sets `acks=all` for you when it's missing, and refuses to build when it's set to anything weaker. With a weaker setting the sink would wait, succeed, and let `CloudEventForwarder` move its checkpoint past an event that no broker had stored durably:
+`KafkaCloudEventSink` requires `acks=all` in its producer config. It sets `acks=all` for you when it's missing, and `build()` throws an `IllegalArgumentException` when it's set to anything weaker. With a weaker setting the sink would wait, succeed, and let `CloudEventForwarder` move its checkpoint past an event that no broker had stored durably:
 
 ```java
 producerConfig.put(ProducerConfig.ACKS_CONFIG, "all");
 KafkaCloudEventSink sink = KafkaCloudEventSink.builder(producerConfig, resolver).build();
 ```
 
-`KafkaCloudEventSource` requires `enable.auto.commit=false` in its consumer config and refuses to start otherwise, because its own offset commits only mean something if the Kafka client isn't also committing offsets on a timer. It also refuses to start without a non-blank `group.id`, because its committed offsets are stored under it:
+`KafkaCloudEventSource` requires `enable.auto.commit=false` in its consumer config, because its own offset commits only mean something if the Kafka client isn't also committing offsets on a timer. It also requires a non-blank `group.id`, because its committed offsets are stored under it. `build()` throws an `IllegalStateException` when either is missing:
 
 ```java
 consumerConfig.put(ConsumerConfig.GROUP_ID_CONFIG, "order-status");
@@ -113,19 +121,17 @@ KafkaCloudEventSource source = KafkaCloudEventSource.builder(consumerConfig, pus
 
 `auto.offset.reset` defaults to `earliest` when your consumer config doesn't set it, so a partition the group has no committed offset for, or whose committed offset the topic no longer holds, starts at the oldest record the topic still holds. A new group then doesn't miss a record published while it joins, and a group whose committed offsets expired or were deleted reads every record the topic still holds again, including the ones it already handled.
 
-Once a record comes back `DELIVERED` or `FILTERED`, or its failure ends in a confirmed `PARK`, the source marks `record.offset() + 1` to be committed for that record's partition.
+| Outcome or failure | What the source does |
+| :- | :- |
+| `DELIVERED`, `FILTERED`, or a failure that ends in a confirmed `PARK` | Marks `record.offset() + 1` to be committed for the record's partition. |
+| `DEFERRED`, `UNAVAILABLE` | Skips the failure policy and seeks the consumer back to the record. That partition is paused for about `pollTimeout` before the source fetches from it again, so a record that keeps coming back is retried at that pace. |
+| `REFUSED` | Stops for good without committing that record's offset, so the next consumer in the group fetches it again. |
+| `NOT_DELIVERABLE`, a `RuntimeException` or `AssertionError` thrown out of `acceptOrDefer(...)`, a record that can't be rebuilt into a `CloudEvent` | Applies the `DeliveryFailurePolicy`, as on RabbitMQ. |
+| Any other `Error`, or a checked exception | Stops for good and commits nothing further. Its consumer leaves the group straight away, even with `group.instance.id` set, and the next consumer in the group resumes from the last committed offset. |
 
-Once it has worked through a whole poll batch, it commits the marked offsets of every partition that made progress. It never uses the no-argument `commitSync()`, which would commit the whole batch including records nothing processed yet.
-
-As on RabbitMQ, the source's `DeliveryFailurePolicy` handles `NOT_DELIVERABLE`, a `RuntimeException` or `AssertionError` thrown out of `acceptOrDefer(...)`, and a record that can't be rebuilt into a `CloudEvent`.
-
-Any other `Error`, or a checked exception, stops the source for good and commits nothing further. Its consumer leaves the group straight away, even with `group.instance.id` set, and the next consumer in the group resumes from the last committed offset.
-
-On `REFUSED` the source stops for good without committing that record's offset, so the next consumer in the group fetches it again.
+Once it has worked through a whole poll batch, the source commits the marked offsets of every partition that made progress. It never uses the no-argument `commitSync()`, which would commit the whole batch including records nothing processed yet.
 
 `REDELIVER` seeks the consumer back to the failed record's offset and doesn't process the rest of that partition's records in the current poll. So no later record in the same batch gets committed past the failed one, and the failed record's offset isn't marked either.
-
-`DEFERRED` and `UNAVAILABLE` skip the failure policy and seek back the same way. Either way, that partition is paused for about `pollTimeout` before the source fetches from it again, so a record that keeps coming back is retried at that pace.
 
 `PARK` republishes to a `parkingDestination(KafkaDestination)` and marks the original record's offset to be committed only once that publish's own broker acknowledgement arrives, the same as for a delivered record.
 
@@ -139,15 +145,15 @@ A partitioned Kafka topic does not preserve order across streams the way a singl
 
 ## What's guaranteed
 
-The delivery guarantees are the same as the ones [ADR 62](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0062-pluggable-projection-event-source.md) set for a push feed.
+[ADR 62](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0062-pluggable-projection-event-source.md) gives the rationale for these guarantees, which match those of a push feed.
 
-Publication is at-least-once, because the forwarder's checkpoint advances only after the sink returns. Delivery is at-least-once, because a source acknowledges a message only once the handler has run without throwing, the filter has declined it, or the message has been parked.
+Publication is at-least-once, as [Forwarding events to a broker](/docs/stores/brokers/#forwarding-events-to-a-broker) explains. Delivery is at-least-once, because a source acknowledges a message only once the handler has run without throwing, the filter has declined it, or the message has been parked.
 
-A projection or saga reached through either path therefore has to tolerate seeing the same event twice, the same as any other push-fed one.
+A projection or saga reached through either path therefore has to tolerate seeing the same event twice, the same as any projection fed by a `PushSubscriptionModel`.
 
 After a restart, the broker redelivers whatever the source hadn't acknowledged.
 
-The event store is replayed again only when the `checkpointStorage` you passed has no record that the catch-up finished. With `null` in its place, every restart replays it.
+The event store is replayed again only when the `catchupMarker` you passed to `CatchupThenPushSubscriptionModel`, its third constructor argument, has no record that the catch-up finished. With `null` in its place, every restart replays it.
 
 ## A runnable example
 

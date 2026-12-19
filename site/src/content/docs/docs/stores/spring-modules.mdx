@@ -19,7 +19,7 @@ The [Spring Boot Starter](/docs/spring-boot/starter/) auto-wires a saga state st
 
 <Dependency artifact="occurrent-snapshot-dsl-mongodb-spring-blocking" />
 
-* A Spring Data MongoDB reactive `SnapshotStore` implementation, the reactive counterpart of the one above:
+* A Spring Data MongoDB reactive `SnapshotStore` implementation, the reactive counterpart of the blocking `SnapshotStore`:
 
 <Dependency artifact="occurrent-snapshot-dsl-mongodb-spring-reactor" />
 
@@ -27,8 +27,8 @@ The [Spring Boot Starter](/docs/spring-boot/starter/) auto-wires a saga state st
 
 <Dependency artifact="occurrent-application-service-transaction-spring" />
 
-* A generic reactive Spring `ReactiveTransactionExecutor`, the reactive counterpart of the one above:
+* A generic reactive Spring `ReactiveTransactionExecutor`, the reactive counterpart of `TransactionExecutor`:
 
 <Dependency artifact="occurrent-application-service-transaction-spring-reactor" />
 
-Construct each one directly and pass it wherever the corresponding interface is expected. The starter still gives you these beans for free if you're using it, this is only for manual wiring.
+Construct each one directly and pass it wherever the corresponding interface is expected.

@@ -7,7 +7,7 @@ sidebar:
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-A projection carries its fold in a `View`, so the smallest test asks the view to evolve a state and asserts the result. No store, no subscription:
+A projection's `view()` returns its fold as a `View`, so the smallest test calls `evolve` on it and asserts the result. No store, no subscription:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -35,11 +35,11 @@ A projection carries its fold in a `View`, so the smallest test asks the view to
   </TabItem>
 </Tabs>
 
-Cover the type without a handler too. A projection returns the state unchanged for an event it does not handle, and a fold that accidentally resets instead is easy to write and invisible without that test.
+Also test an event type the projection doesn't handle. The state should come back unchanged, and a fold that resets it instead would pass every other test.
 
 ## Into a store
 
-Above that level, run the projection through a `ProjectionRunner` into a repository and assert what landed there. The subscription is asynchronous, so the assertion waits:
+Above that level, run the projection through a `ProjectionRunner` into a repository and assert what the repository holds. The subscription is asynchronous, so the assertion waits:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -73,7 +73,7 @@ Above that level, run the projection through a `ProjectionRunner` into a reposit
 
 ## Read after write, for a synchronous projection
 
-A projection in `SYNCHRONOUS` mode updates its read model inside `execute(...)`, which is the whole reason the mode exists, so the test that proves it is the one with no waiting at all. Register the projection against the synchronous subscription model and read the store on the line after the write:
+A projection in `SYNCHRONOUS` mode updates its read model inside `execute(...)`, so the test that proves it has no waiting at all. Register the projection against the [synchronous subscription model](/docs/layer-1/synchronous-subscriptions/) (`synchronousSubscriptions` below) and read the store on the line after the write:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -99,11 +99,11 @@ A projection in `SYNCHRONOUS` mode updates its read model inside `execute(...)`,
   </TabItem>
 </Tabs>
 
-Reaching for `await` here would hide the bug you are testing for, because a waiting assertion passes whether the update was synchronous or merely fast.
+Adding `await` here would hide the bug you are testing for, because a waiting assertion passes whether the update was synchronous or merely fast.
 
 ## Fed from a broker, without a broker
 
-A projection fed from RabbitMQ or Kafka is driven by `acceptOrDefer(...)`, and your test can call that itself. Register against the `PushSubscriptionModel`, then hand it the events your listener would have handed it. No broker, no container:
+A projection fed from RabbitMQ or Kafka is driven by `acceptOrDefer(...)`, and your test can call that itself. Register against the `PushSubscriptionModel`, then call `acceptOrDefer(...)` with the events a `RabbitMqCloudEventSource` or `KafkaCloudEventSource` would have passed it. No broker, no container:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -131,11 +131,11 @@ A projection fed from RabbitMQ or Kafka is driven by `acceptOrDefer(...)`, and y
   </TabItem>
 </Tabs>
 
-The catch-up in front of a push feed is worth its own test, because that is where a rebuilt projection either replays its history or silently starts empty. Write history before registering, then assert the projection ends up with the state the whole history implies rather than only the events you pushed afterwards.
+Test the catch-up in front of a push feed separately, because that is where a rebuilt projection either replays its history or silently starts empty. Write history before registering, then assert the projection ends up with the state the whole history implies rather than only the events you pushed afterwards.
 
 ## The push and pull agreement
 
-This one is a property rather than a snippet, and it is the strongest test in the set. The same projection descriptor can be run two ways, pushed through a subscription into a stored read model, or run over a query on demand. Both should give the same answer, so assert that instead of hand-writing the expected value twice:
+Running the same projection through a subscription into a stored read model and on demand over a query should give the same result, so assert that they match instead of hand-writing the expected value twice:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -173,8 +173,10 @@ This one is a property rather than a snippet, and it is the strongest test in th
 
 A disagreement is a bug in one of the two paths, and this catches classes of mistake a single expected value never will, a filter that selects different events on replay than live, or an id derivation that only works when metadata is present.
 
-Write a second instance, as above. With only one instance in the store the pull side's scoping is a no-op, so the test cannot tell a correctly scoped fold from one that applies everything and happens to agree.
+Write a second instance, as above. With only one instance in the store, the on-demand read returns the same result whether or not it filters by instance id, so the test cannot tell a correctly scoped fold from one that applies everything.
 
-One thing to know. In Kotlin the on-demand fold is an extension, so it needs `import org.occurrent.dsl.projection.blocking.project` unless your test happens to sit in that package. From Java it's the static `Projections.project(projection, queries, instanceId)`, described under [Reading on demand](/docs/layer-1/projections/#reading-on-demand).
+In Kotlin, `project` on `DomainEventQueries` is an extension function, so import `org.occurrent.dsl.projection.blocking.project` unless your test is in that package. From Java it's the static `Projections.project(projection, queries, instanceId)`, described under [Reading on demand](/docs/layer-1/projections/#reading-on-demand).
 
-For a DCB projection the same pair is `dcbSubscriptions.project(id, projection, repository)` and `dcbQueries.project(projection)`, and note that a single-instance projection stores its one slot under the subscription id rather than under any value from the events. Reading the wrong key gives a test that looks reasonable and always sees `null`. The [projection-dsl example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/projection/projection-dsl) does this pairing for every one of its vignettes, in Java and Kotlin, for stream and DCB.
+For a DCB projection the same pair is `dcbSubscriptions.project(id, projection, repository)` and `dcbQueries.project(projection)`.
+
+A single-instance projection stores its state under the subscription id, not under a value from the events, so read that key. Reading the wrong key gives a test that looks reasonable and always sees `null`. The [projection-dsl example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/projection/projection-dsl) does this pairing for every one of its vignettes, in Java and Kotlin, for stream and DCB.

@@ -7,11 +7,11 @@ sidebar:
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-`Saga.step(state, input)` runs `evolve` and then `react`, and returns the new state together with the effects that transition produced. It is what the executor runs per input, which is why it is also what a test drives. No clock, no scheduler, no store.
+`Saga.step(state, input)` runs `evolve` and then `react`, and returns the new state together with the effects that transition produced. `SagaRunner` calls it for every input, which is why a test can drive it directly. No clock, no scheduler, no store.
 
 The sagas below are the ones from [the Flow DSL](/docs/layer-1/sagas/#the-flow-dsl), and they are kept compiling as real tests in `dsl/saga-dsl/common/src/test`, so what you read here is what runs.
 
-Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch that ends the flow, so the saga completes:
+Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch that ends the flow, so the saga completes. `start(...)` is a small test helper that applies the start event, shown under [Two things to know before you write the first test](/docs/testing/testing-a-saga/#two-things-to-know-before-you-write-the-first-test):
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -37,7 +37,7 @@ Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch tha
 
 ## Two things to know before you write the first test
 
-**`step` does not apply `onStart`.** A start event creates the instance, and `onStart` runs once at that point, but `step` is only `evolve` plus `react`. So a start event is applied the way the executor does it, and it is worth a small helper because every saga test needs it:
+`step` runs `evolve` and `react` but not `onStart`. A start event creates the instance, and `onStart` runs once at that point, so apply the start event the way `SagaRunner` does. Every saga test needs this, so write a small helper:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -62,7 +62,9 @@ Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch tha
   </TabItem>
 </Tabs>
 
-**Effects are not only commands.** Leaving a step whose timeout was armed cancels that timer, and the cancellation is an effect like any other. So a branch that issues no command does not produce an empty effects list, it produces a `CancelTimeout` for the timer the step armed, which `stepTimer` names for you. That is what `issuedCommands()` is for. It reads the commands back out of the effects, so a reaction that issued nothing is empty there even when the effects list is not:
+Effects are not only commands. Leaving a step whose timeout was started cancels that timer, and the cancellation is an effect like any other. A branch that issues no command therefore produces a `CancelTimeout` for the timer the step started, not an empty effects list.
+
+`issuedCommands()` returns only the commands from the effects, so it is empty for a reaction that issued nothing even when the effects list is not. `stepTimer` from the flow DSL names the timer:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -86,7 +88,11 @@ Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch tha
   </TabItem>
 </Tabs>
 
-Timers get the same split treatment as commands. `timerEffects()` reads the started, re-armed, and cancelled timers back out of `effects`, in the order `effects` holds them, so a reaction that only issues commands is empty there even when `effects` is not. `effects()` stays the single ordered log of everything a reaction produced, and `issuedCommands()` and `timerEffects()` are two derived readings of it, the command half and the timer half, that together account for every effect a step can produce. Use whichever half the assertion is about, and fall back to `effects` itself when a test needs commands and timers in the order they were produced. Note that Kotlin calls both accessors with the parentheses, since they are derived methods rather than record components.
+`issuedCommands()` returns the commands in `effects()`, and `timerEffects()` returns the timer starts and cancellations, in the order `effects()` holds them. Each is empty for a reaction that produced none of its kind.
+
+`effects()` is the ordered list of everything a reaction produced, so use it when a test needs commands and timers in the order they were produced.
+
+In Kotlin, call both accessors with parentheses, because they are methods rather than record components.
 
 ## Firing a timeout without waiting
 
@@ -117,17 +123,17 @@ Fire a timeout in a test by naming its timer, instead of waiting for time to pas
   </TabItem>
 </Tabs>
 
-The step takes `SagaInput.timeout(...)` here the same way it took `SagaInput.event(...)` in the tests above, because to a step a timeout is just another input to react to.
+The step takes `SagaInput.timeout(...)` the same way it took `SagaInput.event(...)` in the tests above, because to a step a timeout is another input to react to.
 
 An absolute `timeout(at = ...)` fires the same way.
 
-The deadline only tells the executor when to fire the timer. Once it fires, the deadline has no further say in what happens, so a test never has to reach that instant to check the outcome.
+The deadline only tells `SagaRunner` when to fire the timer. Once it fires, the deadline doesn't affect what the saga does next, so a test never has to reach that instant to check the outcome.
 
-A timer name the saga does not know is a no-op. Test that case too, since it's what a typo in a `reactOnTimeout` name looks like.
+A timeout for a timer name the saga doesn't know does nothing. Test that case too, since it's what a typo in a `reactOnTimeout` name looks like.
 
 ## A condition, one event at a time
 
-A condition fires once it is satisfied, counted since the step was entered. The interesting tests are the ones before that, a partial match that must not fire, and the other alternative firing instead. Using the `review` saga from [Step Conditions](/docs/layer-1/saga-step-conditions/) above, one `Approved` is not enough to publish, a second one is, and a single `Rejected` discards immediately without waiting for anything else. Feed the events one at a time and pass each step's state into the next:
+A condition fires once it is satisfied, counted since the step was entered. Test the steps before the condition is met. A partial match must not fire, and the other alternative can fire instead. Using the `review` saga from [Step conditions](/docs/layer-1/saga-step-conditions/), one `Approved` is not enough to publish, a second one is, and a single `Rejected` discards immediately without waiting for anything else. Feed the events one at a time and pass each step's state into the next:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -195,7 +201,7 @@ Write the partial case first. A condition that fires too early passes a test tha
 
 ## Transitions and loops
 
-`currentStep()` is how you assert where a flow went, and that covers `next`, `end` and `transitionTo` alike. A back-edge is the one that repays testing, because a loop that quietly leaves its step looks the same from the outside as one that stays. Using the auction from the Flow DSL section, each bid re-enters `bidding`, and the deadline still closes it after any number of bids:
+`currentStep()` is how you assert where a flow went, and that covers `next`, `end` and `transitionTo` alike. Test a step that transitions back to itself, because from the outside a loop that exits its step looks the same as one that stays. Using the auction from [the Flow DSL](/docs/layer-1/sagas/#the-flow-dsl), each bid re-enters `bidding`, and the deadline still closes it after any number of bids:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -224,13 +230,13 @@ Write the partial case first. A condition that fires too early passes a test tha
   </TabItem>
 </Tabs>
 
-A guard is tested the same way, by driving the same branch twice with events that differ only in the guarded value and asserting the flow moved in one case and not the other.
+A guard (an `onlyIf` predicate, see [Step conditions](/docs/layer-1/saga-step-conditions/)) is tested the same way, by driving the same branch twice with events that differ only in the guarded value and asserting the flow moved in one case and not the other.
 
 ## Through the executor, once
 
-The level above proves the saga. This level proves the wiring. It confirms that the runner subscribes, correlates, persists, and dispatches. Use the in-memory event store and subscription model, `SagaStateStore.inMemory()`, and a `CommandDispatcher` that collects into a list so you can assert on it.
+One test through `SagaRunner` checks that it subscribes, correlates events to instances, stores state and dispatches commands. Use the in-memory event store and subscription model, `SagaStateStore.inMemory()`, and a `CommandDispatcher` that collects into a list so you can assert on it.
 
-A timeout is the one case that genuinely needs time to pass here, and the poll interval is configurable so it does not need much. Shrink both the interval and the saga's own timeout:
+A timeout is the one case that genuinely needs time to pass here, and the poll interval is configurable so it does not need much. Shrink both the interval and the saga's own timeout. The `null` argument to `run` is the start position, where `null` means the subscription model's default:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">

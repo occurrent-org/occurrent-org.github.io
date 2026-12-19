@@ -5,11 +5,11 @@ sidebar:
   order: 1
 ---
 
-There are currently two different datastores to choose from, [MongoDB](/docs/stores/choosing-an-event-store/#mongodb) and [In-Memory](/docs/stores/in-memory-event-store/).
+Occurrent has two event store implementations, [MongoDB](/docs/stores/choosing-an-event-store/#mongodb) and [in-memory](/docs/stores/in-memory-event-store/).
 
 ## MongoDB
 
-Uses MongoDB, version 4.2 or above, as the underlying datastore for the CloudEvents. All implementations use transactions to guarantee consistent writes (see [WriteCondition](/docs/layer-0/write-conditions/)). Each EventStore will automatically create a few [indexes](/docs/stores/mongodb-indexes/) on startup to allow for fast consistent writes, optimistic concurrency control and to avoid duplicated events. These indexes can also be used in queries against the EventStore (see [EventStoreQueries](/docs/layer-0/eventstore-queries/)).
+The MongoDB event stores keep CloudEvents in MongoDB, version 4.2 or later. All implementations use transactions to guarantee consistent writes (see [WriteCondition](/docs/layer-0/write-conditions/)). Each event store creates a few [indexes](/docs/stores/mongodb-indexes/) on startup for fast consistent writes, optimistic concurrency control and to avoid duplicated events. Queries against the event store can use these indexes too (see [EventStoreQueries](/docs/layer-0/eventstore-queries/)).
 
 There are three different MongoDB EventStore implementations to choose from:
 
@@ -21,9 +21,11 @@ There are three different MongoDB EventStore implementations to choose from:
 
 All MongoDB EventStore implementations try to stay as close as possible to the [CloudEvents](https://cloudevents.io/) specification even in the persistence layer. Occurrent adds its own extension attributes, such as `streamid` and `streamversion`, to each cloud event that is written to an `EventStore`. [Occurrent CloudEvent Extensions](/docs/layer-0/cloudevents/#occurrent-cloudevent-extensions) lists all of them.
 
-A json schema describing a complete Occurrent CloudEvent, as it will be persisted to a MongoDB collection, can be found [here](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/cloudevents-schema-occurrent.json) (a "raw" cloud event json schema can be found [here](https://github.com/tsurdilo/cloudevents-schema-vscode/blob/master/schemas/cloudevents-schema.json) for comparison).
+The [Occurrent CloudEvent JSON schema](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/cloudevents-schema-occurrent.json) describes a complete Occurrent CloudEvent as it is persisted to a MongoDB collection. The [plain CloudEvents JSON schema](https://github.com/tsurdilo/cloudevents-schema-vscode/blob/master/schemas/cloudevents-schema.json) is there for comparison.
 
-Note that MongoDB will automatically add an [\_id](https://docs.mongodb.com/manual/reference/method/ObjectId/) field (which is not used by Occurrent). The reason why the CloudEvent `id` attribute is not stored as `_id` in MongoDB is that the `id` of a CloudEvent is not globally unique! The combination of `id` and `source` is a globally unique CloudEvent. Note also that `_id` will _not_ be included when the `CloudEvent` is read from an `EventStore`.
+MongoDB adds an [\_id](https://docs.mongodb.com/manual/reference/method/ObjectId/) field to every document. Occurrent doesn't use it, and it isn't included when the `CloudEvent` is read from an `EventStore`.
+
+The CloudEvent `id` attribute isn't stored as `_id` because a CloudEvent `id` is not globally unique. Only the combination of `id` and `source` is.
 
 Here's an example of what you can expect to see in the "events" collection when storing events in an `EventStore` backed by MongoDB (given that `TimeRepresentation` is set to `DATE`):
 
@@ -63,30 +65,34 @@ Here's an example of what you can expect to see in the "events" collection when 
 
 ### MongoDB Time Representation
 
-The CloudEvents specification says that the [time attribute](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md#time), if present, must adhere to the [RFC 3339 specification](https://tools.ietf.org/html/rfc3339). To accommodate this in MongoDB, the `time` attribute must be persisted as a `String`. That by itself is not a problem. It only becomes one when you make time-based queries on the events persisted to a MongoDB-backed `EventStore` (using the [EventStoreQueries](/docs/layer-0/eventstore-queries/) interface), because MongoDB then compares those strings character by character rather than as points in time. What we _would_ like to do is to persist the `time` attribute as a `Date` in MongoDB, but MongoDB internally represents a Date with only millisecond resolution (see [here](https://docs.mongodb.com/manual/reference/method/Date/#behavior)) and then the CloudEvent cannot be compliant with the RFC 3339 specification in _all_ circumstances.
+The CloudEvents specification says that the [time attribute](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md#time), if present, must adhere to the [RFC 3339 specification](https://tools.ietf.org/html/rfc3339). To accommodate this in MongoDB, the `time` attribute must be persisted as a `String`.
 
-Occurrent makes the string comparison behave for the common case by writing every `time` in one canonical shape, always with seconds and always with nine fractional digits, for example `2026-07-28T12:00:00.000000000Z`. Because every stored value then has the same width, the character-by-character comparison follows chronological order. It has two limits, and both are covered under [time queries with RFC_3339_STRING](/docs/stores/choosing-an-event-store/#time-queries-with-rfc_3339_string) below. Rationale in [ADR 79](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0079-canonical-fixed-width-time-for-rfc3339-storage.md).
+That becomes a problem when you make time-based queries with the [EventStoreQueries](/docs/layer-0/eventstore-queries/) interface, because MongoDB then compares the strings character by character rather than as points in time.
 
-Because of the reasons described above, users of a MongoDB-backed EventStore implementation, must decide how the `time` attribute is to be represented in MongoDB when instantiating an EventStore implementation. This is done by passing a value from the `org.occurrent.mongodb.timerepresentation.TimeRepresentation` enum to an `EventStoreConfig` object that is then passed to the EventStore implementation. `TimeRepresentation` has these values:
+Storing `time` as a `Date` would avoid that, but [MongoDB's Date behavior](https://docs.mongodb.com/manual/reference/method/Date/#behavior) is to hold only milliseconds, so a `Date` can't represent every RFC 3339 value.
+
+Occurrent makes the string comparison behave for the common case by writing every `time` in one fixed-width format, always with seconds and always with nine fractional digits, for example `2026-07-28T12:00:00.000000000Z`. Because every stored value then has the same width, the character-by-character comparison follows chronological order. It has two limits, and both are covered under [time queries with RFC_3339_STRING](/docs/stores/choosing-an-event-store/#time-queries-with-rfc_3339_string) below. [ADR 79](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0079-canonical-fixed-width-time-for-rfc3339-storage.md) explains the choice.
+
+You decide how the `time` attribute is represented in MongoDB when you create a MongoDB event store. Pass a value from the `org.occurrent.mongodb.timerepresentation.TimeRepresentation` enum to an `EventStoreConfig`, which you pass to the event store. `TimeRepresentation` has these values:
 
 | Value | Description |
 | :- | :- |
-| `RFC_3339_STRING`     | Persist the time attribute as an RFC 3339 string. This string is able to represent both nanoseconds and a timezone so this is recommended for apps that need to store this information or if you are uncertain of whether this is required in the future. Time-based queries work, with the two caveats described in [time queries with RFC_3339_STRING](/docs/stores/choosing-an-event-store/#time-queries-with-rfc_3339_string). |
-|  `DATE` |  Persist the time attribute as a MongoDB [Date](https://docs.mongodb.com/manual/reference/method/Date/#behavior). The benefit of using this approach is that you can do range queries etc on the "time" field on the cloud event. This can be really useful for certain types on analytics or projections (such as show the 10 latest number of started games) without writing any custom code. |
+| `RFC_3339_STRING`     | Persist the time attribute as an RFC 3339 string. The string can represent both nanoseconds and a timezone, so use it if your app needs either or you are unsure whether it will. Time-based queries work, with the two caveats described in [time queries with RFC_3339_STRING](/docs/stores/choosing-an-event-store/#time-queries-with-rfc_3339_string). |
+|  `DATE` |  Persist the time attribute as a MongoDB [Date](https://docs.mongodb.com/manual/reference/method/Date/#behavior). You can run range queries on the `time` field, for example to find the 10 most recently started games, without writing any custom code. `DATE` stores milliseconds in UTC, so writing a `CloudEvent` whose time has sub-millisecond digits or a non-UTC offset throws an `IllegalArgumentException`. See [Writing events with DATE](/docs/stores/choosing-an-event-store/#writing-events-with-date). |
 
-Note that if you choose to go with `RFC_3339_STRING` you always have the option of adding a custom attribute, named for example "date", in which you represent the "time" attribute as a `Date` when writing the events to an `EventStore`. This way you have the ability to use the "time" attribute to reconstruct the CloudEvent time attribute exactly as well as the ability to do _custom_ time-queries on the "date" attribute.
+With `RFC_3339_STRING` you can also add a custom attribute, named for example `date`, that holds the `time` as a `Date` when you write events. You can then reconstruct the CloudEvent `time` exactly from `time` and run custom time queries on `date`.
 
 #### Time queries with RFC_3339_STRING
 
-Time-based queries through the [EventStoreQueries](/docs/layer-0/eventstore-queries/) interface work under `RFC_3339_STRING`, because Occurrent stores every `time` in the one canonical shape described above and renders a query's instant the same way. An exact match finds the event written at that instant, and a range condition orders correctly.
+Time-based queries through the [EventStoreQueries](/docs/layer-0/eventstore-queries/) interface work under `RFC_3339_STRING`, because Occurrent stores every `time` in the one fixed-width format described above and formats a query's instant the same way. An exact match finds the event written at that instant, and a range condition orders correctly.
 
 There are two limits.
 
-Ordering relies on every stored value sharing the same UTC offset. `2026-07-28T14:00:00.000000000+02:00` and `2026-07-28T12:00:00.000000000Z` are the same instant, but as strings they do not sort the same way, so a collection whose events carry mixed offsets can order them wrongly. Occurrent deliberately does not normalise the offset away, because keeping the timezone is the reason to pick `RFC_3339_STRING` in the first place. If your events span several offsets and you need range queries over them, use `DATE`, or keep a separate custom attribute as described above.
+Ordering relies on every stored value sharing the same UTC offset. `2026-07-28T14:00:00.000000000+02:00` and `2026-07-28T12:00:00.000000000Z` are the same instant, but as strings they do not sort the same way, so a collection whose events have mixed offsets can order them wrongly. Occurrent does not normalise the offset away, because keeping the timezone is the reason to pick `RFC_3339_STRING`. If your events span several offsets and you need range queries over them, use `DATE`, or keep a separate custom attribute as described above.
 
-Events written by an older version of Occurrent were stored in a shorter shape, one that omitted trailing zeroes. An exact filter, `Filter.time(instant)` built from `eq`, `in`, or `ne`, still matches such an event, because Occurrent checks it against both the canonical shape and the legacy shape a value could have been written with. A range filter (`lt`, `gt`, `lte`, `gte`) is not extended this way, since a legacy and a canonical value do not reliably sort against each other, so a range boundary that lands on a pre-upgrade event can still miss it. Newly written events are unaffected either way.
+Events written before 0.32.0 have a shorter format that omits trailing zeroes. An exact filter, `Filter.time(instant)` built from `eq`, `in`, or `ne`, still matches such an event, because Occurrent checks it against both the fixed-width format and the older format. A range filter (`lt`, `gt`, `lte`, `gte`) is not extended this way, since an older and a fixed-width value do not reliably sort against each other, so a range boundary that falls on a pre-0.32.0 event can still miss it. Newly written events are unaffected either way.
 
-If the range-filter gap matters to you, rewrite the `time` field of existing documents into one fixed shape once. Run this against your event collection, with the server on MongoDB 4.2 or later so `$dateToString` is available in an aggregation pipeline update, and take a backup first:
+If you need range filters to find events written before 0.32.0, rewrite the `time` field of existing documents into the fixed-width format once. Take a backup first. Then, on MongoDB 4.2 or later, where `$dateToString` is available in an aggregation pipeline update, run this against your event collection:
 
 ```js
 db.events.updateMany(
@@ -116,13 +122,18 @@ db.events.updateMany(
 )
 ```
 
-The match stage skips a value whose fractional part already has more than three digits. `$dateFromString` parses into a BSON date, which only holds milliseconds, so touching a value that already carries more precision than that would throw the extra digits away. That protects two kinds of document from the same mistake. One is an event whose original timestamp genuinely had sub-millisecond precision. The other is an event that 0.32.0 already wrote in the canonical nine-digit shape, which this script must not touch a second time either.
+The match stage skips a value whose fractional part already has more than three digits. `$dateFromString` parses into a BSON date, which only holds milliseconds, so rewriting a value that has more digits than that would throw the extra digits away. The script skips two kinds of document:
 
-For an event the script does rewrite, it pads the three digits `$dateToString` produces out to nine with zeroes, so the result has the canonical fixed width and sorts correctly against the values 0.32.0 writes for new events. Those zeroes are filler, not real digits, so a rewritten value equals the canonical shape a filter checks only when the original event had no sub-millisecond precision to lose in the first place.
+- An event whose original timestamp had sub-millisecond precision.
+- An event that 0.32.0 or later already wrote in the nine-digit format.
 
-An event the script skips keeps the shape it already had. An equality filter still matches it exactly as it did before you ran anything, through the legacy shape described above, because its stored value never changed. What stays open for it is the range-query gap. If you want that fixed too, rewrite it in application code instead, reading it with `OffsetDateTime.parse` and writing it back with nine real fractional digits, since only that route can supply digits `$dateFromString` would otherwise discard.
+For an event the script does rewrite, it pads the three digits `$dateToString` produces out to nine with zeroes, so the result has the fixed width and sorts correctly against the values 0.32.0 writes for new events. Those zeroes are filler, not real digits, so a rewritten value equals the fixed-width format a filter checks only when the original event had no sub-millisecond precision.
 
-**Important**: There's yet another option! If you don't need nanotime precision (i.e you're fine with millisecond precision) _and_ you're OK with always representing the "time" attribute in UTC, then you can use `TimeRepresentation.DATE` without loss of precision! This is why, if `DATE` is configured for the `EventStore`, Occurrent will refuse to store a `CloudEvent` that specifies nanotime and is not defined in UTC (so that there won't be any surprises). I.e. using `DATE` and then doing this will throw an `IllegalArgumentException`:
+An event the script skips keeps the format it already had. An equality filter still matches it exactly as it did before you ran anything, through the older format described above, because its stored value never changed. A range filter can still miss it. To fix that too, rewrite it in application code instead, reading it with `OffsetDateTime.parse` and writing it back with nine real fractional digits, since only that route can supply digits `$dateFromString` would otherwise discard.
+
+#### Writing events with DATE
+
+If millisecond precision and UTC are enough for you, use `TimeRepresentation.DATE`, which loses no precision in that case. Because `DATE` can't represent anything finer, Occurrent refuses to store a `CloudEvent` whose time has sub-millisecond digits or is not in UTC. Using `DATE` and then doing this throws an `IllegalArgumentException`:
 
 ```java
 var cloudEvent = new CloudEventBuilder().time(OffsetDateTime.now()). .. .build();
@@ -131,7 +142,7 @@ var cloudEvent = new CloudEventBuilder().time(OffsetDateTime.now()). .. .build()
 eventStore.write(List.of(cloudEvent));
 ```
 
-Instead, you need to remove nano seconds do like this explicitly:
+Truncate to milliseconds and convert to UTC before writing:
 
 ```java
 // Remove millis and make sure to use UTC as timezone                                          
