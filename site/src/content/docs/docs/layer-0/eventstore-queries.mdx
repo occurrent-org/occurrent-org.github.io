@@ -103,7 +103,7 @@ Two numbers compare by value regardless of their Java type, on every operator `F
 
 ## Plugging in a `DataFieldReader`
 
-On MongoDB, a `data.` condition resolves server-side, so there's nothing further to configure. Everywhere else, a store or subscription model that matches a payload in its own process needs to parse it first, and Occurrent has no opinion on which JSON library you use for that. Instead it asks for an `org.occurrent.inmemory.filtermatching.DataFieldReader`:
+On MongoDB, a `data.` condition resolves server-side, so there's nothing further to configure. Everywhere else, a store or subscription model that matches a payload in its own process needs to parse it first, and Occurrent has no opinion on which JSON library you use for that. Instead it asks for an `org.occurrent.filtermatching.DataFieldReader`:
 
 ```java
 public interface DataFieldReader {

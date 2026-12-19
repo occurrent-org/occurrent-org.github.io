@@ -15,6 +15,12 @@ export function postUrl(post: NewsPost) {
     return import.meta.env.DEV ? `/news/${year}/${month}/${day}/${name}/` : `/news/${year}/${month}/${day}/${name}.html`;
 }
 
+// The heading on the post's own page.
+export const postTitle = (post: NewsPost) => (post.data.release ? `Occurrent ${post.data.version} released` : post.data.title.trim());
+
+// The heading on the post's card in the news list.
+export const cardTitle = (post: NewsPost) => (post.data.release ? `Occurrent ${post.data.version}` : post.data.title.trim());
+
 export async function newsPosts() {
     return (await getCollection("news")).sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
 }

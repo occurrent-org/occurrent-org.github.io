@@ -95,7 +95,7 @@ In the example above, writing the events to the event store and executing synchr
     public class CustomApplicationServiceImpl {
     	private final GenericApplicationService<DomainEvent> occurrentApplicationService;
 
-    	public CustomApplicationService(GenericApplicationService<DomainEvent> occurrentApplicationService) {
+    	public CustomApplicationServiceImpl(GenericApplicationService<DomainEvent> occurrentApplicationService) {
     		this.occurrentApplicationService = occurrentApplicationService;
     	}
 

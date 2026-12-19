@@ -39,7 +39,7 @@ In Occurrent, you can create asynchronous policies by creating a [subscription](
             subscriptionModel.subscribe("whenGameWonThenSendEmailToWinnerPolicy", filter(type("GameWon")), cloudEvent -> {
                 String playerEmailAddress =  players.whatIsTheEmailAddressOfPlayer(playerIdIn(cloudEvent.getData()));
                 emailClient.sendEmail(playerEmailAddress, "You won, yaay!");
-            }
+            });
         }
     }
     ```
@@ -52,7 +52,7 @@ In Occurrent, you can create asynchronous policies by creating a [subscription](
 
         @PostConstruct
         fun whenGameWonThenSendEmailToWinner() =
-            subscriptionModel.subscribe("whenGameWonThenSendEmailToWinnerPolicy", filter(type("GameWon")) { cloudEvent ->
+            subscriptionModel.subscribe("whenGameWonThenSendEmailToWinnerPolicy", filter(type("GameWon"))) { cloudEvent ->
                 val playerEmailAddress =  players.whatIsTheEmailAddressOfPlayer(playerIdIn(cloudEvent.getData()))
                 emailClient.sendEmail(playerEmailAddress, "You won, yaay!")
             }

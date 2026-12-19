@@ -15,7 +15,7 @@ The documentation is always for the latest version of Occurrent, currently `%OCC
 Occurrent is in an early stage so APIs, and even the data model, are subject to change in the future.
 :::
 
-Occurrent is an [event sourcing](/docs/overview/concepts/#event-sourcing) library, or if you wish, a set of event sourcing utilities for the JVM, created by [Johan Haleby](https://code.haleby.se/). There are many options for doing event sourcing in Java already so why build another one? There are a few reasons for this besides the intrinsic joy of doing something yourself:
+Occurrent is an [event sourcing](/docs/overview/concepts/#event-sourcing) library, or if you wish, a set of event sourcing utilities for the JVM. I created it, and I write about it on [my blog](https://code.haleby.se/). There are many options for doing event sourcing in Java already so why build another one? There are a few reasons for this besides the intrinsic joy of doing something yourself:
 
 * You should be able to design your domain model without _any_ dependencies to Occurrent or any other library. Your domain model can be expressed with pure functions that returns events. Use Occurrent to store these events. This is a very important design decision! Many people talk about doing this, but I find it rare in practice, and some existing event sourcing frameworks makes this difficult or non-idiomatic.
 

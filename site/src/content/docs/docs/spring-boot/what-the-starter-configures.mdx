@@ -51,7 +51,7 @@ That check belongs to the blocking stack only and has no reactor equivalent. `Re
 
 ### Manual start
 
-`occurrent.subscription.mode=manual` wraps the subscription model in a [`ManualStartSubscriptionModel`](/docs/layer-0/subscription-life-cycle/#starting-subscriptions-manually), so subscribing only registers a subscription and nothing runs until you start it. A health check or leader election can then call `start()`. The starter uses the three-argument `stoppedByDefault(SubscriptionModel, GlobalCheckpointSource, CheckpointStorage)` overload, which records a registration's start position at registration instead of at start.
+`occurrent.subscription.mode=manual` wraps the subscription model in a [`ManualStartSubscriptionModel`](/docs/layer-0/subscription-life-cycle/#starting-subscriptions-manually), so subscribing only registers a subscription and nothing runs until you start it. A health check or leader election can then call `start()` to start every subscription, or `resumeSubscription(id)` to start one. The starter uses the three-argument `stoppedByDefault(SubscriptionModel, GlobalCheckpointSource, CheckpointStorage)` overload, which records a registration's start position at registration instead of at start.
 
 ### Recording appends during a catch-up
 
