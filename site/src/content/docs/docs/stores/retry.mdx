@@ -10,17 +10,25 @@ import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
 import Dependency from "../../../../components/Dependency.astro";
 
-## Retry Configuration (Blocking)<HeadingBadge text="Added in 0.7.0" />
+## Retry configuration (blocking)<HeadingBadge text="Added in 0.7.0" />
 
 Occurrent contains a retry module that you can depend on using:
 
 <Dependency artifact="occurrent-retry" />
 
 :::note
-Typically you don't need to depend on this module explicitly since many of Occurrent's components already uses this library under the hood and is thus depended on transitively.
+You usually don't need to depend on this module yourself. Occurrent's subscription models and checkpoint storages depend on it already, so you get it transitively.
 :::
 
-Occurrent components that support retry ([subscription model](/docs/layer-0/blocking-subscriptions/) and [checkpoint storage](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) implementations) typically accepts an instance of `org.occurrent.retry.RetryStrategy` to their constructors. This allows you to configure how they should do retry. You can configure max attempts, a retry predicate, error listener, before/after retry listener, as well as the backoff strategy. Here's an example:
+Occurrent components that support retry ([subscription model](/docs/layer-0/blocking-subscriptions/) and [checkpoint storage](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) implementations) accept an instance of `org.occurrent.retry.RetryStrategy` in their constructors. It configures how they retry:
+
+- `maxAttempts` sets the maximum number of attempts.
+- `retryIf` sets the retry predicate.
+- `onError` sets the error listener.
+- `onBeforeRetry` and `onAfterRetry` set the before and after retry listeners.
+- `backoff` sets the backoff strategy.
+
+Here's an example:
 
 ```java
 RetryStrategy retryStrategy = RetryStrategy
@@ -57,7 +65,7 @@ retryStrategy.execute(() -> Thing.thing());
 
 You can also disable retries by calling `RetryStrategy.none()`.
 
-As of version 0.11.0 you can also use the `mapRetryPredicate` function easily allows you to map the current retry predicate into a new one. This is useful if you e.g. want to add a predicate to the existing predicate. For example:
+Since 0.11.0, `mapRetryPredicate` replaces the current retry predicate with one derived from it, for example to add a condition:
 
 ```java
 // Let's say you have a retry strategy:
@@ -66,7 +74,7 @@ RetryStrategy retry = RetryStrategy.exponentialBackoff(Duration.ofMillis(100), D
 retry.mapRetryPredicate(currentRetryPredicate -> currentRetryPredicate.or(IllegalArgumentException.class::isInstance))
 ```
 
-As of version 0.16.3, `RetryStrategy` now accepts a function that takes an instance of `org.occurrent.retry.RetryInfo`. This is useful if you need to know the current state of your of the retry while retrying. For example:
+Since 0.16.3, `execute` also accepts a function of `org.occurrent.retry.RetryInfo`, which tells you the state of the retry, such as the number of attempts so far, while retrying. For example:
 
 ```java
 RetryStrategy retryStrategy = RetryStrategy
@@ -80,7 +88,7 @@ retryStrategy.execute(info -> {
 });
 ```
 
-## Stopping a Retry When Shutting Down
+## Stopping a retry when shutting down
 
 A retry that's waiting between attempts keeps going until its attempts run out. That's a problem when the component doing the retrying is shutting down. You can pass `execute` a second argument, a predicate that tells it whether to keep retrying:
 
@@ -110,17 +118,19 @@ A `RetryStrategy` you implement yourself, rather than one built from `RetryStrat
 
 Check a flag like `running` in the predicate you pass to `execute`, not in `retryIf`. A `retryIf` predicate is only called between attempts, so a shutdown that happens during a backoff still waits for the backoff to finish. And `retryIf` replaces whatever retry predicate the strategy already had instead of adding to it.
 
-## Retry and Transactions<HeadingBadge text="Added in 0.31.0" />
+## Retry and transactions<HeadingBadge text="Added in 0.31.0" />
 
 A retry only works where it also owns the transaction, because only the code that began a transaction can begin a fresh one. A retry running inside somebody else's transaction spends its attempts on a transaction MongoDB already aborted at the first conflict, and every later attempt fails immediately on its first read. Occurrent applies that rule across the whole write path.
 
-The two Spring MongoDB event stores check for an active transaction before they retry. When they find one they run the write once and let the conflict reach whoever owns the transaction. That covers the DCB append conflict, the any-version write condition, and the global position counter's first write. The native driver store has always behaved this way when it finds an ambient `ClientSession`.
+The two Spring MongoDB event stores check for an active transaction before they retry. When they find one they run the write once and let the conflict reach whoever owns the transaction, and the layer that owns it takes over the retry the store gave up. That covers the DCB append conflict, the any-version write condition, and the global position counter's first write. The native driver store has always behaved this way when it finds an ambient `ClientSession`.
 
-The retry the store gives up is taken over by the layer that does own the transaction. `SpringTransactionExecutor` and `SpringReactiveTransactionExecutor` retry a conflict around the transaction they open, and skip the retry when they are themselves joining a caller's transaction. That is what keeps a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/) setup retrying, since there Occurrent opens the transaction itself so the event write and the handlers commit together.
+`SpringTransactionExecutor` and `SpringReactiveTransactionExecutor` retry the conflict around the transaction they open, and skip the retry when they are themselves joining a caller's transaction. That is what keeps a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/) setup retrying, since there Occurrent opens the transaction itself so the event write and the handlers commit together.
 
-When neither the store nor an executor owns the transaction, nothing in Occurrent retries and the conflict reaches you right away. That is the intended outcome, and it means you have to retry at your own transaction boundary, outside the transaction rather than inside it. Catching the conflict and carrying on inside the same transaction does not work: a participating write that throws marks the surrounding transaction rollback-only, so a further attempt runs in a transaction whose inner commit is a no-op, and the outer commit then fails with `UnexpectedRollbackException` instead of giving you the partial success you expected. The same goes for the `RetryStrategy` you hand to `GenericApplicationService` or `GenericDcbApplicationService`, because it sits inside your transaction too.
+When neither the store nor an executor owns the transaction, nothing in Occurrent retries and the conflict reaches you right away. You have to retry at your own transaction boundary, outside the transaction rather than inside it.
 
-With Spring Retry you get the right shape for free, since retry advice sits outside transaction advice and each attempt therefore runs a fresh transaction:
+Retrying inside the same transaction does not work. A write that throws inside a Spring transaction marks it rollback-only, so a further attempt runs in a transaction whose inner commit is a no-op, and the outer commit then fails with `UnexpectedRollbackException`. The same goes for the `RetryStrategy` you hand to `GenericApplicationService` or `GenericDcbApplicationService`, because it runs inside your transaction too.
+
+Spring Retry's advice runs outside the transaction advice, so each attempt runs in a new transaction:
 
 ```kotlin
 @Retryable(include = [DcbAppendConditionNotFulfilledException::class, DataIntegrityViolationException::class], maxAttempts = 5, backoff = Backoff(delay = 100, multiplier = 2.0, maxDelay = 1000))
@@ -131,8 +141,8 @@ operator fun invoke(gameId: GameId, timeOfGuess: Timestamp, playerId: PlayerId, 
 }
 ```
 
-`DataIntegrityViolationException` belongs in that list even though a write conflict is not an integrity violation. MongoDB labels the conflict `TransientTransactionError`, but Spring translates it to `DataIntegrityViolationException`, which is not one of Spring's transient types, so a retry predicate built on `TransientDataAccessException` alone misses the most common conflict there is. Both DCB versions of the [word guessing game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/word-guessing-game) retry this way.
+`DataIntegrityViolationException` belongs in that list even though a write conflict is not an integrity violation. MongoDB labels the conflict `TransientTransactionError`, but Spring translates it to `DataIntegrityViolationException`, which is not one of Spring's transient types, so a retry predicate built on `TransientDataAccessException` alone misses the write conflict. Both DCB versions of the [word guessing game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/word-guessing-game) retry this way.
 
-A nested append often loses on the counter before it ever reaches the append itself, and that is what a failure here looks like. [ADR 21](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0021-dcb-write-path-query-scoped-concurrency.md) describes the global position counter as being updated outside the append transaction, which holds only while the store owns that transaction. When the store joins your transaction the counter update joins it as well, so one shared document becomes a conflict point for every concurrent append in that transaction, even for appends to boundaries that have nothing to do with each other.
+When the store joins your transaction, the global position counter update joins it too, so concurrent appends conflict on that one counter document even when their boundaries don't overlap. A nested append that fails often loses on this counter before it reaches the append itself. [ADR 21](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0021-dcb-write-path-query-scoped-concurrency.md) describes the counter as updated outside the append transaction, which holds only while the store owns that transaction.
 
 The full reasoning is in [ADR 74](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0074-retry-only-where-the-transaction-is-owned.md).

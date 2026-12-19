@@ -54,6 +54,8 @@ The durable model drives the subscription itself when the wrapped model isn't a 
 
 Note the difference between cancelling and pausing a subscription. Cancelling a subscription will _remove_ it and it's not possible to resume it again later. Pausing a subscription will temporarily pause the subscription, but it can later be resumed using the `resumeSubscription` method.
 
+Both MongoDB subscription models continue from the position they had read to when you resume, so an event written while the subscription was paused still arrives. The same event can also arrive twice, because a model that resumes from the last position it stored, rather than from just after it, hands that event over a second time. A handler has to cope with that. `stop()` on the model pauses every subscription it holds, so a `stop()` followed by a `start()` is the same situation.
+
 Many of the methods in the `SubscriptionModelLifeCycle` are good to have when you write integration tests. It's often useful to e.g. write events to the event store _without_ triggering all subscriptions listening to the events. With the life-cycle methods you can start and stop single subscriptions, to (integration) test them in isolation.
 
 You don't have to drive this by hand in your tests though. The `occurrent-testing-junit-jupiter-blocking` extension stops every subscription model by default and lets each test opt subscriptions back in, as described in [Integration Testing](/docs/testing/integration-testing/), including [using the subscription life cycle](/docs/testing/integration-testing/#using-the-subscription-life-cycle) and [stopping every subscription, then opting in](/docs/testing/integration-testing/#stopping-every-subscription-then-opting-in).

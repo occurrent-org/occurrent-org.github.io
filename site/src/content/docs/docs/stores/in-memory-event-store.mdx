@@ -10,19 +10,13 @@ modules: [occurrent-eventstore-inmemory]
 import Dependency from "../../../../components/Dependency.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-## What is it?
-
-A simple in-memory implementation of the `EventStore` interface.
-
-## When to use?
-
-Mainly for testing purposes or for integration tests that doesn't require a durable event store.
+`InMemoryEventStore` is an in-memory implementation of the `EventStore` interface. Use it for tests, including integration tests that don't need a durable event store.
 
 ## Dependencies
 
 <Dependency artifact="occurrent-eventstore-inmemory" />
 
-## Getting Started
+## Getting started
 
 Once you've imported the dependencies you create a new instance of `org.occurrent.eventstore.inmemory.InMemoryEventStore`. For example:
 
@@ -42,7 +36,7 @@ Once you've imported the dependencies you create a new instance of `org.occurren
 
 This implementation also supports filtered stream reads via `org.occurrent.eventstore.api.blocking.ReadEventStreamWithFilter`. See [Stream Filtering](/docs/layer-0/stream-filtering/) for when and how to use it.
 
-By default this store refuses a query that filters on the event `data` payload. Call `withDataFieldReader(...)` to give it one, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
+By default this store refuses a query that filters on the event `data` payload. Pass a `DataFieldReader` to `withDataFieldReader(...)` to allow such queries, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
 
 Now you can start reading and writing events to the EventStore:
 

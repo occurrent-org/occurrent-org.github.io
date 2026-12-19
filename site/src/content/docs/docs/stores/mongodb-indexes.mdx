@@ -19,13 +19,11 @@ This index is created for a store with the `STREAM` capability, and also for a `
 
 | Name | Fields | Unique | Sparse | Purpose |
 | :- | :- | :- | :- | :- |
-| `streamid` + `streamversion` | ascending `streamid`, ascending `streamversion` | yes | no | Enforces one version per stream slot and gives a fast lookup of the latest version on append. Without it, every append needs a collection scan to find the latest version, and duplicate versions become possible. |
+| `streamid` + `streamversion` | ascending `streamid`, ascending `streamversion` | yes | no | Enforces one event per stream version and gives a fast lookup of the latest version on append. Without it, every append needs a collection scan to find the latest version, and duplicate versions become possible. |
 
-:::note
-Prior to version 0.7.3, a `streamid` index was also automatically created, but it was removed in 0.7.3 since this index is covered by the `streamid+streamversion` index.
-:::
+If this index already exists with different options than the ones above, the store fails to start rather than run without the uniqueness guarantee that stream and DCB writes depend on. Drop the index and create it again as unique yourself, for example from `mongosh`, then restart the store.
 
-If this index already exists with different options than the ones above, the store fails to start rather than run without the uniqueness guarantee that stream and DCB writes depend on. Drop and recreate the index as unique out of band, then restart the store.
+There is no separate `streamid` index since 0.7.3, because `streamid` + `streamversion` covers it.
 
 ## Global position
 
@@ -33,7 +31,7 @@ This index is created whenever the store writes a `position`. That is every `DCB
 
 | Name | Fields | Unique | Sparse | Purpose |
 | :- | :- | :- | :- | :- |
-| `position` | ascending `position` | yes | yes, only events that carry a `position` field are indexed | Backs position-ordered reads and catch-up subscriptions. Without it, those reads fall back to a collection scan. |
+| `position` | ascending `position` | yes | yes, only events that have a `position` field are indexed | Backs position-ordered reads and catch-up subscriptions. Without it, those reads fall back to a collection scan. |
 
 If you are upgrading an existing store to start writing `position`, see the [position-backfill runbook](https://github.com/johanhaleby/occurrent/blob/main/doc/runbooks/position-backfill.md) for how to build this index up front instead of at startup.
 
@@ -43,9 +41,11 @@ These indexes are created for a store with the `DCB` capability, in addition to 
 
 | Name | Fields | Unique | Sparse | Purpose |
 | :- | :- | :- | :- | :- |
-| `dcbTags` | ascending `dcbTags` | no | yes | Created only for a store with both `STREAM` and `DCB`. Backs a DCB query that matches every DCB event (a read, `count` or `exists` with `DcbCriteria.all()`), and the append check of `DcbAppendCondition.wholeStoreLock()`. Only DCB events have a `dcbTags` field, so this index holds just those, and when MongoDB uses it these queries read the DCB events instead of every stream event that has a `position` in the range. MongoDB may choose the `position` index for a backward read or a read with a limit. A test with 200,000 stream events and 200 DCB events examined 200 documents with this index and 200,200 without it. The `dcbTags` + `position` index can't do this, because it also holds every stream event that has a `position`. A DCB-only store doesn't get this index, because when its collection holds only DCB events, the index would hold the same events as the `position` index and add an entry per tag to every append. |
-| `type` + `position` | ascending `type`, ascending `position` | no | yes | Backs a DCB query that has a type but no tags to match. Without it, the query walks the `position` index instead and checks the `type` of every DCB event in the range, one document at a time. A test on a 50k-event, 50-match skewed dataset examined all 50,050 documents to return 50 without this index. |
+| `dcbTags` | ascending `dcbTags` | no | yes | Created only for a store with both `STREAM` and `DCB`. Backs a DCB query that matches every DCB event (a read, `count` or `exists` with `DcbCriteria.all()`), and the append check of `DcbAppendCondition.wholeStoreLock()`. |
+| `type` + `position` | ascending `type`, ascending `position` | no | yes | Backs a DCB query that has a type but no tags to match. Without it, the query walks the `position` index instead and checks the `type` of every DCB event in the range, one document at a time. In a test on a skewed dataset of 50,000 events of which 50 matched, MongoDB examined all 50,050 documents to return 50 without this index. |
 | `dcbTags` + `position` | ascending `dcbTags`, ascending `position` | no | yes | Backs a DCB tag-boundary query that also needs results in position order. Without it, the results are sorted in memory, or spilled to disk on MongoDB 6.0 and later, after every matching document is fetched. A test on a 305,000-event dataset with a 5,000-event popular tag used an in-memory sort stage instead of reading the index in order, without this index. |
+
+Only DCB events have a `dcbTags` field, so the `dcbTags` index holds just those. When MongoDB uses it, the queries above read the DCB events instead of every stream event that has a `position` in the range. MongoDB may choose the `position` index for a backward read or a read with a limit. In a test with 200,000 stream events and 200 DCB events, MongoDB examined 200 documents with this index and 200,200 without it. The `dcbTags` + `position` index can't do this, because it also holds every stream event that has a `position`. A DCB-only store doesn't get the `dcbTags` index, because its collection holds only DCB events, so the index would hold the same events as the `position` index and add an entry per tag to every append.
 
 All indexes above are created automatically at startup. You do not need to create them yourself, except when following the position-backfill runbook for an existing store.
 
@@ -75,8 +75,12 @@ A DCB-only store logs a warning with that command at startup when its collection
 
 If the collection has indexes on `dcbTags` alone and none is usable, the warning names each of them and gives the commands that leave one usable index. The commands drop every unusable index and then create the sparse one. When being hidden is the only thing wrong with an index, the warning gives the `collMod` command that unhides it instead, and drops the others.
 
-Dropping an index removes it, so check that nothing else uses it first.
+Before dropping an index, check that no other query relies on it.
 
 The store lists the indexes of the collection only after it finds such a stream event. A collection that holds only DCB events needs no `listIndexes` privilege for this check.
 
-To allow for fast queries, for example when using [EventStoreQueries](/docs/layer-0/eventstore-queries/), it's recommended to create additional indexes tailored to the querying behavior of your application. See [MongoDB indexes](https://docs.mongodb.com/manual/indexes/) for more information on how to do this. If you have many adhoc queries it's also worth checking out [wildcard indexes](https://docs.mongodb.com/manual/core/index-wildcard/) which is a new feature in MongoDB 4.2. These allow you to create indexes that allow for arbitrary queries on e.g. the data attribute of a cloud event (if data is stored in json/bson format).
+## Indexes for your own queries
+
+For fast queries, for example with [EventStoreQueries](/docs/layer-0/eventstore-queries/), create additional indexes tailored to the queries your application makes. See [MongoDB indexes](https://docs.mongodb.com/manual/indexes/) for how.
+
+[Wildcard indexes](https://docs.mongodb.com/manual/core/index-wildcard/) (MongoDB 4.2 and later) let you index arbitrary fields of the `data` attribute of a CloudEvent, if the data is stored in JSON or BSON format.

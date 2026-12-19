@@ -9,17 +9,12 @@ modules: [occurrent-eventstore-mongodb-native, occurrent-eventstore-mongodb-spri
 import Dependency from "../../../../components/Dependency.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-There are three different MongoDB EventStore implementations to choose from:
-
-* [Native Driver](/docs/stores/mongodb-event-stores/#eventstore-with-mongodb-native-driver)
-* [Spring (Blocking)](/docs/stores/mongodb-event-stores/#eventstore-with-spring-mongotemplate-blocking)
-* [Spring (Reactive)](/docs/stores/mongodb-event-stores/#eventstore-with-spring-reactivemongotemplate-reactive)
-
+Each of the three MongoDB event stores below has its own section. [Choosing an event store](/docs/stores/choosing-an-event-store/#mongodb) describes the MongoDB schema they share.
 ## EventStore with MongoDB Native Driver
 
 ## What is it?
 
-An EventStore implementation that uses the "native" Java MongoDB synchronous driver (see [website](https://docs.mongodb.com/drivers/java)) to read and write [CloudEvents](https://cloudevents.io/) to MongoDB.
+An EventStore implementation that uses the "native" Java MongoDB synchronous driver (see the [MongoDB Java driver](https://docs.mongodb.com/drivers/java)) to read and write [CloudEvents](https://cloudevents.io/) to MongoDB.
 
 ## When to use?
 
@@ -29,9 +24,11 @@ Use when you don't need Spring support and want to use MongoDB as the underlying
 
 <Dependency artifact="occurrent-eventstore-mongodb-native" />
 
-## Getting Started
+## Getting started
 
-Once you've imported the dependencies you create a new instance of `org.occurrent.eventstore.mongodb.nativedriver.MongoEventStore`. It takes four arguments, a [MongoClient](https://mongodb.github.io/mongo-java-driver/3.12/javadoc/com/mongodb/client/MongoClient.html), the "database" and "event collection "that the EventStore will use to store events as well as an `org.occurrent.eventstore.mongodb.nativedriver.EventStoreConfig`.
+Once you've imported the dependencies you create a new instance of `org.occurrent.eventstore.mongodb.nativedriver.MongoEventStore`. It takes four arguments, a [MongoClient](https://mongodb.github.io/mongo-java-driver/3.12/javadoc/com/mongodb/client/MongoClient.html), the database name, the event collection name and an `org.occurrent.eventstore.mongodb.nativedriver.EventStoreConfig`.
+
+The `time` property is stored according to the `TimeRepresentation` you pass. See [MongoDB time representation](/docs/stores/choosing-an-event-store/#mongodb-time-representation) before you choose one.
 
 For example:
 
@@ -126,7 +123,7 @@ Now you can start reading and writing events to the EventStore:
 
 | Name | Description |
 | :- | :- |
-| [Number Guessing Game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/number-guessing-game/mongodb/native) | A simple game implemented using a pure domain model and stores events in MongoDB using `MongoEventStore`. It also generates integration events and publishes these to RabbitMQ. |
+| [Number Guessing Game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/number-guessing-game/mongodb/native) | A number guessing game with a pure domain model that stores events in MongoDB using `MongoEventStore`. It also generates integration events and publishes these to RabbitMQ. |
 | [Uno](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/uno/mongodb/native) | A port of [FsUno](https://github.com/thinkbeforecoding/FsUno), a classic card game. Stores events in MongoDB using `MongoEventStore`. |
 
 ## EventStore with Spring MongoTemplate (Blocking)
@@ -137,15 +134,17 @@ An implementation that uses Spring's [MongoTemplate](https://docs.spring.io/spri
 
 ## When to use?
 
-If you're already using Spring and you don't need reactive support then this is a good choice. You can make use of the `@Transactional` annotation to write events and views in the same transaction (but make sure you understand what you're doing before attempting this).
+If you're already using Spring and you don't need reactive support then this is a good choice. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
 
 ## Dependencies
 
 <Dependency artifact="occurrent-eventstore-mongodb-spring-blocking" />
 
-## Getting Started
+## Getting started
 
 Once you've imported the dependencies you create a new instance of `org.occurrent.eventstore.mongodb.spring.blocking.SpringMongoEventStore`. It takes two arguments, a [MongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/MongoTemplate.html) and an `org.occurrent.eventstore.mongodb.spring.blocking.EventStoreConfig`.
+
+The `time` property is stored according to the `TimeRepresentation` you pass. See [MongoDB time representation](/docs/stores/choosing-an-event-store/#mongodb-time-representation) before you choose one.
 
 For example:
 
@@ -252,8 +251,8 @@ Now you can start reading and writing events to the EventStore:
 
 | Name | Description |
 | :- | :- |
-| [Number Guessing Game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/number-guessing-game/mongodb/spring/blocking) | A simple game implemented using a pure domain model and stores events in MongoDB using `SpringMongoEventStore` and Spring Boot. It also generates integration events and publishes these to RabbitMQ. |
-| [Word Guessing Game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/word-guessing-game/mongodb/spring/blocking) | Similar to the "Number Guessing Game" but more advanced, leveraging several Occurrent features such as CQRS, queries, and transactional projections. Implemented using a pure domain model and stores events in MongoDB using `SpringMongoEventStore` and Spring Boot. |
+| [Number Guessing Game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/number-guessing-game/mongodb/spring/blocking) | A number guessing game with a pure domain model that stores events in MongoDB using `SpringMongoEventStore` and Spring Boot. It also generates integration events and publishes these to RabbitMQ. |
+| [Word Guessing Game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/word-guessing-game/mongodb/spring/blocking) | Similar to the "Number Guessing Game" but more advanced, using several Occurrent features such as CQRS, queries, and transactional projections. Implemented using a pure domain model and stores events in MongoDB using `SpringMongoEventStore` and Spring Boot. |
 | [Uno](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/uno/mongodb/spring/blocking) | A port of [FsUno](https://github.com/thinkbeforecoding/FsUno), a classic card game. Implemented using a pure domain model and stores events in MongoDB using `SpringMongoEventStore` and Spring Boot. |
 | [Subscription View](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/projection/spring-subscription-based-mongodb-projections/src/main/java/org/occurrent/example/eventstore/mongodb/spring/subscriptionprojections) | An example showing how to create a subscription that listens to certain events stored in the EventStore and updates a view/projection from these events. |
 | [Transactional View](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/projection/spring-transactional-projection-mongodb/src/main/java/org/occurrent/example/eventstore/mongodb/spring/transactional) | An example showing how to combine writing events to the `SpringMongoEventStore` and update a view transactionally using the `@Transactional` annotation. |
@@ -267,15 +266,17 @@ An implementation that uses Spring's [ReactiveMongoTemplate](https://docs.spring
 
 ## When to use?
 
-If you're already using Spring and want to use the reactive driver ([project reactor](https://projectreactor.io/)) then this is a good choice. It uses the `ReactiveMongoTemplate` to write events to MongoDB. You can make use of the `@Transactional` annotation to write events and views in the same tx (but make sure that you understand what you're doing before attempting this).
+If you're already using Spring and want to use the reactive driver ([project reactor](https://projectreactor.io/)) then this is a good choice. It uses the `ReactiveMongoTemplate` to write events to MongoDB. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
 
 ## Dependencies
 
 <Dependency artifact="occurrent-eventstore-mongodb-spring-reactor" />
 
-## Getting Started
+## Getting started
 
 Once you've imported the dependencies you create a new instance of `org.occurrent.eventstore.mongodb.spring.reactor.ReactorMongoEventStore`. It takes two arguments, a [ReactiveMongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/ReactiveMongoTemplate.html) and an `org.occurrent.eventstore.mongodb.spring.reactor.EventStoreConfig`.
+
+The `time` property is stored according to the `TimeRepresentation` you pass. See [MongoDB time representation](/docs/stores/choosing-an-event-store/#mongodb-time-representation) before you choose one.
 
 For example:
 
