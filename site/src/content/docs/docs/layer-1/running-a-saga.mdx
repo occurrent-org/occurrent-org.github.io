@@ -9,7 +9,9 @@ layer: "1"
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-Programmatically, `SagaRunner` is the write-side mirror of the read-side [`ProjectionRunner`](/docs/layer-1/views/). It subscribes to the saga's events, applies and persists per-instance state, dispatches the commands each reaction issues, and polls the state store to fire timers. Pick the capability with the factory. `agnostic(...)` delivers both stream-written and DCB-appended events, `stream(...)` only stream-written ones. There is no reactive `SagaRunner`, sagas run on the blocking stack only:
+`SagaRunner` is the write-side mirror of the read-side [`ProjectionRunner`](/docs/layer-1/views/). It subscribes to the saga's events, applies and persists per-instance state, dispatches the commands each reaction issues, and polls the state store to fire timers.
+
+Choose the factory method by which events the saga needs. `agnostic(...)` delivers both stream-written and DCB-appended events, and `stream(...)` only stream-written ones. There is no reactive `SagaRunner`, sagas run on the blocking stack only:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -38,7 +40,7 @@ Programmatically, `SagaRunner` is the write-side mirror of the read-side [`Proje
 
 `run(...)` waits for the saga's subscription to be started and caught up before it returns. An overload takes a `waitUntilStarted` boolean to opt out of that wait, so a caller driving the runner directly can start a long replay in the background the way [`@Saga` does by default](/docs/spring-boot/saga-annotation/). Either way, the saga's timers do not fire until the subscription is running and has finished replaying, on a push feed and on a catch-up subscription model alike. So a timeout can never decide against state the saga has only half rebuilt.
 
-The dispatcher is a `CommandDispatcher`, usually just a lambda over an `ApplicationService`. The decider-free path above is first-class, you hand each command to any `ApplicationService`-shaped receiver. When the command target is a decider, `CommandDispatchers.decider(...)` wires it for you:
+The dispatcher is a `CommandDispatcher`, usually just a lambda over an `ApplicationService`. You don't need a decider. The dispatcher can hand each command to any `ApplicationService`. When the command target is a decider, `CommandDispatchers.decider(...)` wires it for you:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -55,11 +57,15 @@ The dispatcher is a `CommandDispatcher`, usually just a lambda over an `Applicat
   </TabItem>
 </Tabs>
 
-The store's type parameter follows the saga's state, so it is `SagaStateStore<OrderSagaState>` for the core-DSL saga above and `SagaStateStore<FlowState<OrderEvent>>` for the flow one. The `SagaStateStore` persists each instance. `SagaStateStore.inMemory()` is for tests and single-node use, and `SpringMongoSagaStateStore` (in the blocking MongoDB starter) is the durable one. Unlike a read-model store it supports a compare-and-set save, because an event and a timer can touch the same instance concurrently, so the runner detects a lost update and retries instead of overwriting. Timers live in the same stored envelope as the state, not in an external scheduler. A timer poller inside the runner periodically reads instances with a due timer and re-enters them through the same pipeline a live event uses. That means no deadline or JobRunr infrastructure to run, at the cost of firing precision bounded by the poll interval, which does not matter at the minutes-to-days timescale sagas work on.
+The store's type parameter follows the saga's state, so it is `SagaStateStore<OrderSagaState>` for the [core DSL saga](/docs/layer-1/sagas/#the-core-dsl) and `SagaStateStore<FlowState<OrderEvent>>` for the [flow saga](/docs/layer-1/sagas/#saga-dsl). The `SagaStateStore` persists each instance. `SagaStateStore.inMemory()` is for tests and single-node use, and `SpringMongoSagaStateStore` (in the blocking MongoDB starter) is the durable one.
+
+Unlike a read-model store it supports a compare-and-set save, because an event and a timer can touch the same instance concurrently. The runner detects a lost update and retries instead of overwriting.
+
+Timers live in the same stored envelope as the state, so there is no external scheduler to run. A timer poller inside the runner periodically reads instances with a due timer and handles them the same way it handles a live event. That means no deadline or JobRunr infrastructure to run. The cost is that a timer fires up to one poll interval late, which does not matter at the minutes-to-days timescale sagas work on.
 
 Building a `SpringMongoSagaStateStore` by hand for a flow saga means passing the application's `CloudEventConverter` alongside the state type. That converter is what lets the store serialize a `FlowState`'s retained events by their stable CloudEvent type rather than a Java class name. Passing `null`, or using a constructor that takes no converter, throws `IllegalArgumentException` rather than falling back to Java class names, which stop matching once an event class moves to another package. A core saga has no such requirement, since it serializes with the application's own `MongoConverter`.
 
-## Sagas Without Command Types<HeadingBadge text="Added in 0.32.0" />
+## Sagas without command types<HeadingBadge text="Added in 0.32.0" />
 
 Everything above assumes you have command types. You do not need them. Occurrent's [command philosophy](/docs/overview/commands/#command-philosophy) says a command can be a plain function, and a saga can issue one.
 
@@ -125,13 +131,13 @@ The Kotlin two-argument `issue(streamId) { events -> ... }` is available in ever
   </TabItem>
 </Tabs>
 
-Nothing about the saga machinery changes. An invocation is an ordinary command, so it goes through the same `CommandDispatcher`, gets the same at-least-once delivery, and is safe for the same reason a decider is. The application service re-reads the stream before your function decides, so a duplicate decides nothing.
+The runner handles an invocation like any other command. It goes through the same `CommandDispatcher`, gets the same at-least-once delivery, and is safe for the same reason a decider is. The application service re-reads the stream before your function decides, so a duplicate invocation decides against the events the first one appended.
 
 For [DCB](/docs/layer-0/dcb-event-store/) the type is `DcbInvocation`, which takes a `DcbCriteria` read boundary in place of the stream id, and optionally its own `TagGenerator`. Dispatch it with `DcbCommandDispatchers.invocation(applicationService)`.
 
-`E` here is the event type of the stream being written to, which is not necessarily the type the saga subscribes to. `Saga.adapt` cannot widen an `Invocation<Narrow>` into an `Invocation<Wide>`, because Java generics are invariant, so type a feature saga on the module-wide event type from the start.
+`E` in `Invocation<E>` is the event type of the stream being written to, which is not necessarily the type the saga subscribes to. If a saga handles only one feature's events, give it the module's event type as `E` from the start. `Saga.adapt` cannot convert an `Invocation` to a different event type later.
 
-The cost is in the tests. A lambda has no value equality, so `assertThat(step.issuedCommands()).containsExactly(ShipOrder(orderId))` has no equivalent. Two replacements, both of which say more than the command's name did:
+A lambda has no value equality, so a test cannot compare issued commands with `assertThat(step.issuedCommands()).containsExactly(ShipOrder(orderId))`. There are two other ways to test it. The first is to check what the command does:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -151,6 +157,6 @@ The cost is in the tests. A lambda has no value equality, so `assertThat(step.is
   </TabItem>
 </Tabs>
 
-Or run the saga against an in-memory event store and check the events it wrote, which asserts the outcome rather than the message. Command types remain the better choice when you want the fast, pure assertion on `issuedCommands()`, or when the saga's intent is a thing you want to name, log, and read back later.
+The second is to run the saga against an in-memory event store and check the events it wrote, which asserts the outcome instead of the message. Command types remain the better choice when you want the fast, pure assertion on `issuedCommands()`, or when the saga's intent is a thing you want to name, log, and read back later.
 
 [ADR 81](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0081-function-shaped-saga-commands.md) records why this is a command type rather than a new kind of saga effect.
