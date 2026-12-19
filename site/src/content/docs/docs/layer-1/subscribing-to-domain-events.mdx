@@ -25,7 +25,7 @@ This DSL comes in three flavors that mirror the [subscription annotations](/docs
 
 For a durable DCB read model that catches up from history on startup, use the `@DcbSubscription` annotation instead. Both are described in [Subscribing to DCB events](/docs/layer-1/dcb-with-domain-events/#subscribing-to-dcb-events).
 
-The same DSL also builds [synchronous subscriptions](/docs/layer-1/synchronous-subscriptions/). Pass a `SynchronousSubscriptionModel` as the `Subscribable` instead of an asynchronous subscription model, and the handlers you register run inline on the writer thread, before `execute` returns, rather than on a background thread after a MongoDB change stream delivers the event.
+The same DSL also builds [synchronous subscriptions](/docs/layer-1/synchronous-subscriptions/). Pass a `SynchronousSubscriptionModel` as the `Subscribable` instead of an asynchronous subscription model, and the handlers you register run inline on the writer thread, before `execute` returns, rather than asynchronously from the subscription model.
 
 Your domain events must all implement a `DomainEvent` interface (or a sealed class in Kotlin). `DomainEvent` is something you create yourself, Occurrent doesn't provide it.
 
@@ -48,7 +48,7 @@ subscriptions(subscriptionModel, cloudEventConverter) {
 } 
 ```
 
-You can leave out the subscription id:
+Since 0.6.0 you can leave out the subscription id:
 
 ```kotlin
 subscribe<GameStarted> { gameStarted ->
@@ -73,7 +73,7 @@ subscriptions.subscribe("gameStarted", GameStarted.class, gameStarted -> {
 
 `subscribe(..)` derives the subscription filter from the event types you name, as described in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/). If you name a type listed as refused in that section, `subscribe(..)` throws.
 
-A handler can also take the event's metadata (such as stream version, stream id and all other cloud event extension properties):
+Since 0.17.0 a handler can also take the event's metadata (such as stream version, stream id and all other cloud event extension properties):
 
 <Tabs syncKey="lang">
   <TabItem label="Java">

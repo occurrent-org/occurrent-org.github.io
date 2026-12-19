@@ -87,7 +87,7 @@ A `View<S, E>` is a pure fold, an initial state and an `evolve` that applies one
 
 Neither example passes an initial state, so the state starts out as `null` and its type is nullable, `@Nullable NameState` in Java and `NameState?` in Kotlin. When the state has a natural starting value, pass it with `View.create(initialState, ...)` or `view(initialState) { }`.
 
-A view can also handle the delivering event's metadata, its stream id and version, global position, and CloudEvent extensions, through `evolve(state, metadata, event)` (`View.create(initialState, (state, metadata, event) -> ...)` in Java, `view(initialState) { state, metadata, event -> ... }` in Kotlin). The event-only form applies the event with empty metadata. That lets a view key on the stream id or the global position without putting either in the event payload.
+A view can also handle the delivering event's metadata, its stream id and version, global position, and CloudEvent extensions, through `evolve(state, metadata, event)` (`View.create(initialState, (state, metadata, event) -> ...)` in Java, `view(initialState) { state, metadata, event -> ... }` in Kotlin). The event-only form applies the event with empty metadata. That lets a view key on the stream id or the global position without putting either in the event payload. Metadata support was added in 0.31.0.
 
 ### Storing a view
 

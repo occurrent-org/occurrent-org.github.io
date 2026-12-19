@@ -82,7 +82,7 @@ Pass it as a side effect in `ExecuteOptions`:
 
 A side effect is not the same as a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/). A side effect is a closure you pass at each call site, whereas a synchronous subscription is declared once and reacts to every matching write, the same way an asynchronous subscription does. Use a synchronous subscription when the reaction should be declared once and decoupled from the call, or should commit atomically with the write when you configure a [`TransactionExecutor`](/docs/layer-1/synchronous-subscriptions/#the-transaction-model).
 
-The `SideEffect.executeSideEffect(...)` helper still works, but use `ExecuteOptions.sideEffect(...)` in new code.
+The `SideEffect.executeSideEffect(...)` helper (formerly `PolicySideEffect.executePolicy(...)`) still works, but use `ExecuteOptions.sideEffect(...)` in new code.
 
 ## Application Service transactional side-effects
 

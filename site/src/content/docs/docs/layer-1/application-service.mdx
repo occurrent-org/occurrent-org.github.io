@@ -19,7 +19,7 @@ This module provides an interface, `org.occurrent.application.service.blocking.A
 
 The `CloudEventConverter` converts domain events to and from CloudEvents when they're read from or written to the event store. You can use `org.occurrent.application.converter.implementation.GenericCloudEventConverter`, which is in the `org.occurrent:occurrent-cloudevent-converter-generic` module. See [Using the application service](/docs/layer-1/application-service/#using-the-application-service) for an example.
 
-`GenericApplicationService` takes an optional third parameter, a [RetryStrategy](/docs/stores/retry/). By default:
+Since 0.11.0, `GenericApplicationService` takes an optional third parameter, a [RetryStrategy](/docs/stores/retry/). By default:
 
 - It retries when a `WriteConditionNotFulfilledException` is thrown (see [write conditions](/docs/layer-0/write-conditions/)).
 - The wait between retries starts at 100 ms and goes up exponentially to 2 seconds.
