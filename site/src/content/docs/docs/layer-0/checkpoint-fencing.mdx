@@ -75,7 +75,9 @@ The node that took over reads the checkpoint the refused write didn't update, an
 
 ## Implementing CheckpointStorage
 
-A storage that can't evaluate conditions accepts only `any()`. Implement the three-argument `save` and `writeVersion` like this, and leave `evaluatesWriteConditions()` at its default:
+If you implement `CheckpointStorage` yourself, on the blocking interface or its reactor twin, your implementation stops compiling against 0.33.0, because `save` gains a third argument and the interface gains a `writeVersion` method. In Java, run the `org.occurrent.UpgradeToOccurrent_0_33` OpenRewrite recipe first. It adds both methods to every implementation missing them, each marked with a `TODO [Occurrent 0.33 upgrade]` comment. A Kotlin implementer adds them by hand.
+
+A storage that can't evaluate conditions accepts only `any()`. The snippet below is what the recipe generates for a Java class with its own two-argument `save`, and what a Kotlin implementer writes by hand. `save` delegates `any()` to the existing two-argument write and refuses anything stronger, and `writeVersion` returns empty. Leave `evaluatesWriteConditions()` at its default of `false`:
 
 ```java
 @Override
@@ -91,6 +93,8 @@ public OptionalLong writeVersion(String subscriptionId) {
     return OptionalLong.empty();
 }
 ```
+
+Leave the snippet as it is. It is the permanent answer for a storage that can't evaluate a condition, not something to finish later.
 
 Occurrent's own MongoDB and Redis checkpoint storages evaluate every condition, Redis Cluster included. If your storage can too, the conformance suite in `occurrent-tck-subscription-blocking` checks two rules:
 
@@ -116,7 +120,7 @@ Cluster hashes the whole id when it has no brace pair, an unmatched brace, or an
 
 `evaluatesWriteConditionsFor(subscriptionId)` is the per-id version of `evaluatesWriteConditions()`, for a storage whose answer depends on the id. It defaults to what `evaluatesWriteConditions()` returns. The Cluster-safe `SpringRedisCheckpointStorage` constructors return `true` overall and `false` for the refused ids. `forStandalone` returns `true` for those ids too. A Redis Cluster deployment with no `CompetingConsumerStrategy` is unaffected.
 
-[ADR 116](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0116-a-checkpoint-write-from-a-lease-that-has-moved-on-is-refused.md) has the full design. To upgrade a cluster that already runs competing consumers, see [Upgrading to 0.33.0](/docs/upgrading/0-33-0/#rolling-upgrade-from-0320).
+[ADR 116](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0116-a-checkpoint-write-from-a-lease-that-has-moved-on-is-refused.md) has the full design. To upgrade a cluster that already runs competing consumers, see [Upgrading to 0.33.0](/docs/upgrading/0-33-0/#rolling-upgrade-from-0320). The [upgrade guide](https://github.com/johanhaleby/occurrent/blob/main/doc/migration/upgrading-to-0.33.0.md) covers implementing `CheckpointStorage` yourself in more detail.
 
 :::tip[Using Spring Boot?]
 The MongoDB starter fences every checkpoint for you, and checks at startup that your `CheckpointStorage` can be fenced. See [What the starter configures](/docs/spring-boot/what-the-starter-configures/#checkpoint-fencing).

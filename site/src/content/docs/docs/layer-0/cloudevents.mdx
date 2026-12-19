@@ -35,7 +35,7 @@ Occurrent adds these [extension attributes](https://github.com/cloudevents/spec/
 | :- | :-: | :- |
 | `streamid` | String | An id that uniquely identifies a particular event stream. It's used to determine which events belong to which stream. |
 | `streamversion` | Long | The version of the event in its stream. It's used for optimistic concurrency control. |
-| `position` | Long | A number that grows with every write across all streams, shared by stream-written and [DCB](/docs/layer-0/dcb-event-store/) events. Catch-up subscriptions use it to find where they stopped. See [the `position` extension](#the-position-extension) for when a store writes it. |
+| `position` | Long | Since 0.30.0. A number that grows with every write across all streams, shared by stream-written and [DCB](/docs/layer-0/dcb-event-store/) events. Catch-up subscriptions use it to find where they stopped. See [the `position` extension](#the-position-extension) for when a store writes it. |
 | `appendid` | String | The id of the write or append call that stored the event. Every event stored by the same call has the same value. |
 | `dcbtags` | String | The DCB tags of the event, one per line. Only events appended through the [DCB event store](/docs/layer-0/dcb-event-store/) have it, even when the tag set is empty. |
 

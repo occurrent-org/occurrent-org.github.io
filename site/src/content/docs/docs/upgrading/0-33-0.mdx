@@ -35,6 +35,6 @@ A rolling upgrade of a cluster that already runs competing consumers needs care.
 
 The refusal repeats once for each version number the stored checkpoint is ahead. Each repeat takes one lease period and reruns whatever the handler did before the refusal. It continues until every node runs 0.33.0, and from then on the version keeps climbing instead of resetting.
 
-If a subscription keeps cycling and you want it to stop sooner, `CheckpointStorage.delete(subscriptionId)` clears the checkpoint and its stored version together, at the cost of replaying everything since.
+If a subscription keeps cycling and you want it to stop sooner, stop every node and call `CheckpointStorage.delete(subscriptionId)`, which clears the checkpoint and its stored version together. Then start all nodes with the same start position. The subscription starts fresh from that start. With a start at the present, the events since the deleted checkpoint are never delivered. With a start at the beginning, they are delivered again.
 
 See the [upgrade guide](https://github.com/johanhaleby/occurrent/blob/main/doc/migration/upgrading-to-0.33.0.md) for the full details and the steps the recipe cannot make for you.

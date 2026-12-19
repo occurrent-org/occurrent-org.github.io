@@ -75,4 +75,4 @@ Here's an example that writes a CloudEvent to the event store and reads it back:
 
 `read` returns an `EventStream`, which holds the `CloudEvent`s of the stream and the version of the stream. Pass the version in a [write condition](/docs/layer-0/write-conditions/), and the write fails if another thread or process wrote to the stream after your read (optimistic locking).
 
-Reading a stream that doesn't exist returns an `EventStream` with no events and version `0`, so the same [application service](/docs/layer-1/application-service/) code handles both creating a stream and adding to it.
+Reading a stream that doesn't exist returns an `EventStream` with no events and version `0`, so the same [application service](/docs/layer-1/application-service/#an-application-service-over-cloudevents) code handles both creating a stream and adding to it.

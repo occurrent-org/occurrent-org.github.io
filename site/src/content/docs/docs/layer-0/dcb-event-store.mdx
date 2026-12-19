@@ -15,7 +15,7 @@ Some invariants span more than one stream. Take a course-enrollment system. A st
 
 Classic domain-driven design pushes you toward picking one aggregate to own the rule, inventing a saga, or accepting eventual consistency. Dynamic Consistency Boundary (DCB) removes the need for any of that. A single decision reads events from both the course and the student, and appends its result in one conditional write. The write fails if an event affecting either the course or the student was appended since your read.
 
-DCB events are stored as ordinary CloudEvents, in the same collection as stream events. The store writes two extensions on a DCB event. `dcbtags` holds the event's tags as one string, and `position` is the global position that stream events share (see [Occurrent CloudEvent extensions](/docs/layer-0/cloudevents/#occurrent-cloudevent-extensions)).
+DCB events are stored as ordinary CloudEvents, in the same store as stream events. The store writes two extensions on a DCB event. `dcbtags` holds the event's tags as one string, and `position` is the global position that stream events share (see [Occurrent CloudEvent extensions](/docs/layer-0/cloudevents/#occurrent-cloudevent-extensions)).
 
 Because `position` is shared, stream consumers and subscriptions still see DCB events. A store can hold both stream-written and DCB-written events, and you read each kind with the API that fits the decision.
 
@@ -154,7 +154,7 @@ To use `DcbEventStore` directly, without an application service, run a read-deci
 2. Decide the new events from what you read.
 3. Append them with `DcbAppendCondition.failIfEventsMatch(criteria, consistencyToken)`. The append throws `DcbAppendConditionNotFulfilledException` if anything matching your boundary was committed after your read. When it does, retry the whole cycle.
 
-To fail on any concurrent append, not only one matching a boundary, use `DcbAppendCondition.wholeStoreLock()` or `wholeStoreLock(consistencyToken)`. It is the same as `failIfEventsMatch(DcbCriteria.all())`.
+To fail on any concurrent append, not only one matching a boundary, use `DcbAppendCondition.wholeStoreLock()` or `wholeStoreLock(consistencyToken)`. It is the same as `failIfEventsMatch(DcbCriteria.all())`, and the form to prefer.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -234,11 +234,11 @@ The position range is what a catch-up or a resumed subscription uses. `DcbReadOp
 
 **Direction never changes the order you get back.** A `DcbEventStream` always lists events ascending by DCB position. `BACKWARD` decides which end `skip` and `limit` start from. Read 10 events backwards and you get the 10 newest, still oldest-first.
 
-**Skip happens before limit.** `backwards().skip(4).limit(1)` skips the four newest matches and returns the fifth newest. MongoDB reads every skipped document, so use position ranges for catch-up and large scans.
+**Skip happens before limit.** `backwards().skip(4).limit(1)` skips the four newest matches and returns the fifth newest. A large MongoDB skip can be expensive, so use position ranges for catch-up and large scans.
 
 **Direction, skip and limit do not affect the consistency token.** The token reflects every event matching the criteria at read time, not the handful you asked for. A read using `fromBeginning().backwards().limit(1)` followed by a `failIfEventsMatch(boundary, token)` append still fails if anything else was appended to that boundary, including events the read never returned.
 
 ## Notes
 
 * Existing historical stream events are not automatically DCB-readable. A DCB read matches on the `dcbtags` extension, and a stream-written event never has one, so history written before DCB was enabled needs `dcbtags` added and a `position` backfill before a DCB query can see it. The [position-backfill runbook](https://github.com/johanhaleby/occurrent/blob/main/doc/runbooks/position-backfill.md) covers the `position` part.
-* Turning on `DCB` (or `STREAM`) for the first time on an existing store creates the indexes that capability needs on startup. [MongoDB indexes](/docs/stores/mongodb-indexes/#adding-a-capability-to-an-existing-store) lists them and how to build them before you deploy.
+* Turning on `DCB` (or `STREAM`) for the first time on an existing store can create the indexes that capability needs on startup. [MongoDB indexes](/docs/stores/mongodb-indexes/#adding-a-capability-to-an-existing-store) lists them and how to build them before you deploy.
