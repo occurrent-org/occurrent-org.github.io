@@ -418,6 +418,4 @@ The `occurrent.subscription.catchup-then-live.*` properties don't reach a feed y
 
 You don't [start a feed](/docs/layer-0/push-subscription-failures/#skipping-the-catch-up-with-golive) yourself. At startup the starter calls `catchUp(id)` by default, and `goLive(id)` when the `@Projection` has `catchup = Catchup.NONE`. A `DomainEventFeed` takes a projection only once, and the feed is a bean, so restarting the application is the only way to replace one that [failed](/docs/layer-0/push-subscription-failures/#recovering-from-a-failed-feed).
 
-Without the starter, [Catching up, then resuming](/docs/layer-1/projections/#catching-up-then-resuming) shows how plain code gets the same catch-up-then-resume behaviour.
-
-`@Projection` and `@DcbSubscription` run the same replay-then-resume check internally for `resumeBehavior = DEFAULT`. `@Projection` subscribes through the Spring catch-up composite, so it always gets the catch-up-capable path.
+For `resumeBehavior = DEFAULT`, `@Projection` and `@DcbSubscription` run the check that [Catching up, then resuming](/docs/layer-1/projections/#catching-up-then-resuming) describes for plain code: replay first, then resume. `@Projection` subscribes through the Spring catch-up composite, so it always gets the catch-up-capable path.
