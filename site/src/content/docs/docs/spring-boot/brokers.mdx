@@ -7,7 +7,9 @@ layer: "spring-boot"
 stack: [spring-boot]
 ---
 
-`occurrent-broker-rabbitmq-spring-boot-starter` builds the sink and the sources from properties. Turn it on with `@EnableOccurrentRabbitMqBroker` and declare the `com.rabbitmq.client.Connection` it uses:
+## RabbitMQ
+
+`occurrent-broker-rabbitmq-spring-boot-starter` builds the [sink and the sources](/docs/stores/rabbitmq-and-kafka/) from properties. Turn it on with `@EnableOccurrentRabbitMqBroker` and declare the `com.rabbitmq.client.Connection` it uses:
 
 ```java
 @SpringBootApplication
@@ -39,32 +41,35 @@ RabbitMqDomainEventSource<OrderEvent> orderStatusSource(RabbitMqDomainEventSourc
 }
 ```
 
-`forQueue(..)` returns the same builder as `RabbitMqDomainEventSource.builder(..)`, with the connection, the resolver and every `source.*` property below already applied. You can still override any of them before `build()`.
+`forQueue(..)` returns the same builder as `RabbitMqDomainEventSource.builder(..)`, with the connection, the destination resolver and every `source.*` property already applied. You can still override any of them before `build()`.
 
 The factory doesn't register the source as a Spring bean, so nothing closes it for you. Declaring it as a `@Bean` with `destroyMethod = "close"`, as above, has Spring close it at shutdown.
 
-`RabbitMqCloudEventSourceFactory.forQueue(queue, pushModel)` is the CloudEvent-level factory. It also sets `readinessSource(..)` for you.
+`RabbitMqCloudEventSourceFactory.forQueue(queue, pushModel)` is the CloudEvent-level factory. When `pushModel` feeds a `@Projection` or `@Saga` with `source = PUSH`, the `RabbitMqCloudEventSource` it builds checks whether that projection's or saga's catch-up is ready. Otherwise it treats the model as always ready. The factory sets `readinessSource(..)` for you to do this.
 
-When `pushModel` feeds a `@Projection` or `@Saga` with `source = PUSH`, the `RabbitMqCloudEventSource` that `forQueue(..)` builds checks whether that projection's or saga's catch-up is ready. Otherwise it treats the model as always ready.
+`declare-topology` is on by default, and makes a source declare its queue and bind its routing keys. With it on, a source needs the resolver to know which routing keys to bind. The starter's resolver is a `RabbitMqTopicExchangeDestinationResolver` on `occurrent.broker.rabbitmq.exchange`, and it needs a `CloudEventTypeMapper` bean, which the MongoDB starter supplies.
 
-With `declare-topology` left on, a source needs the resolver to know which routing keys to bind. The starter's resolver is a `RabbitMqTopicExchangeDestinationResolver` on `occurrent.broker.rabbitmq.exchange`, and it needs a `CloudEventTypeMapper` bean, which the MongoDB starter supplies.
+The same resolver backs the `CloudEventSink` bean, a `RabbitMqCloudEventSink`. The sink is built the first time something injects it, so an application that only consumes, with `declare-topology` off, needs no `exchange`.
 
-The same resolver backs the `CloudEventSink` bean, a `RabbitMqCloudEventSink`. The sink is built the first time something injects it, so an application that only consumes, with `declare-topology` off, needs no `exchange`. A source opens no channel until you build it, so an application that only publishes just never calls `forQueue(..)`. With a `CloudEventConverter` bean there's also a `RabbitMqDomainEventSink`.
+A source opens no channel until you build it, so an application that only publishes never calls `forQueue(..)`.
+
+With a `CloudEventConverter` bean there's also a `RabbitMqDomainEventSink`.
 
 Your own `CloudEventSink` or `DestinationResolver` bean replaces the starter's.
 
-| Property under `occurrent.broker.rabbitmq` | Default | Sets |
-| - | - | - |
-| `exchange` | none | The topic exchange the sink publishes to and the sources bind to |
-| `sink.acknowledgement-timeout` | `5s` | How long the sink waits for a publisher confirm |
-| `sink.retry.initial`, `.max`, `.multiplier` | `100ms`, `2s`, `2.0` | The backoff between publish retries |
-| `source.poll-interval` | `1s` | `pollInterval(..)` |
-| `source.prefetch-count` | `1` | `prefetchCount(..)` |
-| `source.close-timeout` | `30s` | `closeTimeout(..)` |
-| `source.declare-topology` | `true` | `declareTopology(..)` |
-| `source.on-delivery-failure` | `REDELIVER` | `onDeliveryFailure(..)` |
-| `source.parking-destination.exchange`, `.routing-key` | none | `parkingDestination(..)`, where `PARK` publishes |
-| `source.retry.initial`, `.max`, `.multiplier`, `.max-attempts` | `100ms`, `2s`, `2.0`, `10` | How `build()` retries opening its channel and declaring the queue |
+[Configuration properties](/docs/spring-boot/configuration-properties/#rabbitmq-broker-starter) lists every property with its default. Each source property sets the builder method of the same name:
+
+| Property under `occurrent.broker.rabbitmq` | Sets |
+| - | - |
+| `source.poll-interval` | `pollInterval(..)` |
+| `source.prefetch-count` | `prefetchCount(..)` |
+| `source.close-timeout` | `closeTimeout(..)` |
+| `source.declare-topology` | `declareTopology(..)` |
+| `source.on-delivery-failure` | `onDeliveryFailure(..)` |
+| `source.parking-destination.exchange`, `.routing-key` | `parkingDestination(..)`, where `PARK` publishes |
+| `source.retry.initial`, `.max`, `.multiplier`, `.max-attempts` | How `build()` retries opening its channel and declaring the queue |
+
+## Kafka
 
 `occurrent-broker-kafka-spring-boot-starter` needs no client bean. Turn it on with `@EnableOccurrentKafkaBroker` and set the bootstrap servers:
 
@@ -83,16 +88,12 @@ A `group.id` under `consumer.additional-properties` is ignored.
 
 The sink and the sources check these settings the same way as when you build them yourself. The sink refuses an `acks` weaker than `all`, and a source refuses to start if `enable.auto.commit` is turned on.
 
-| Property under `occurrent.broker.kafka` | Default | Sets |
-| - | - | - |
-| `bootstrap-servers` | none | The brokers, comma-separated or as a YAML list. The starter does nothing without it |
-| `topic` | none | The one topic the sink publishes to |
-| `producer.additional-properties` | none | Extra producer config for the sink |
-| `consumer.additional-properties` | none | Extra consumer config for every source |
-| `sink.acknowledgement-timeout` | `5s` | How long the sink waits for the broker to acknowledge |
-| `sink.retry.initial`, `.max`, `.multiplier` | `100ms`, `2s`, `2.0` | The backoff between publish retries |
-| `source.poll-timeout` | `1s` | `pollTimeout(..)` |
-| `source.close-timeout` | `30s` | `closeTimeout(..)` |
-| `source.on-delivery-failure` | `REDELIVER` | `onDeliveryFailure(..)` |
-| `source.parking-destination.topic` | none | `parkingDestination(..)`, where `PARK` publishes |
-| `source.commit-retry.initial`, `.max`, `.multiplier` | `100ms`, `2s`, `2.0` | The backoff between offset commit retries |
+[Configuration properties](/docs/spring-boot/configuration-properties/#kafka-broker-starter) lists every property with its default. The starter does nothing without `bootstrap-servers`. Each source property sets the builder method of the same name:
+
+| Property under `occurrent.broker.kafka` | Sets |
+| - | - |
+| `source.poll-timeout` | `pollTimeout(..)` |
+| `source.close-timeout` | `closeTimeout(..)` |
+| `source.on-delivery-failure` | `onDeliveryFailure(..)` |
+| `source.parking-destination.topic` | `parkingDestination(..)`, where `PARK` publishes |
+| `source.commit-retry.initial`, `.max`, `.multiplier` | The backoff between offset commit retries |

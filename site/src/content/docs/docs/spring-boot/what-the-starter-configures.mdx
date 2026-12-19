@@ -15,13 +15,19 @@ The [Spring Boot starter](/docs/spring-boot/starter/) wires the layer 0 and laye
 
 ### How the subscription model is built
 
-The MongoDB starter builds, in order, a `SpringMongoSubscriptionModel`, wraps it in `DurableSubscriptionModel`, wraps that in `CatchupSubscriptionModel` when the store has stream or DCB history to replay, wraps that in `CompetingConsumerSubscriptionModel`, and, only under `occurrent.subscription.mode=manual`, wraps the whole thing one more time in `ManualStartSubscriptionModel`. See [`OccurrentMongoAutoConfiguration`](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/framework/spring-boot-starter-mongodb/src/main/java/org/occurrent/springboot/mongo/blocking/OccurrentMongoAutoConfiguration.java). [Subscription model capabilities](/docs/layer-0/subscription-model-capabilities/) explains what each wrapper adds.
+The MongoDB starter builds the subscription model in layers, innermost first:
 
-It wires `CompetingConsumerCheckpointWriteVersionSource` (backed by `CompetingConsumerStrategy::fencingToken`) into `DurableSubscriptionModel` and `CatchupSubscriptionModel` where it constructs them, so that a node that lost its lock and kept writing can't overwrite a checkpoint a faster node already advanced.
+1. A `SpringMongoSubscriptionModel`.
+2. A `DurableSubscriptionModel` around it.
+3. A `CatchupSubscriptionModel` around that, when the store has stream or DCB history to replay.
+4. A `CompetingConsumerSubscriptionModel` around that.
+5. A `ManualStartSubscriptionModel` around the whole thing, only under `occurrent.subscription.mode=manual`.
+
+See [`OccurrentMongoAutoConfiguration`](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/framework/spring-boot-starter-mongodb/src/main/java/org/occurrent/springboot/mongo/blocking/OccurrentMongoAutoConfiguration.java). [Subscription model capabilities](/docs/layer-0/subscription-model-capabilities/) explains what each wrapper adds.
 
 Because it builds a `CompetingConsumerSubscriptionModel` over a `CatchupSubscriptionModel`, a node that gets the lease of a subscription whose replay another node hadn't finished [resumes that replay](/docs/layer-0/catch-up-subscription/#resuming-a-replay-from-a-stored-checkpoint) from the position the other node stored.
 
-The reactive starter builds a durable model over a catch-up model for a store that writes a `position`. The reactor catch-up models are themselves named subscription models, so the durable model on top [delegates to them](/docs/layer-0/reactive-subscription-models/#delegating-to-a-named-wrapped-model) rather than driving their cold primitive itself.
+The reactive starter builds a durable model over a catch-up model for a store that writes a `position`. The reactor catch-up models are themselves named subscription models, so the durable model on top [delegates to them](/docs/layer-0/reactive-subscription-models/#delegating-to-a-named-wrapped-model) instead of subscribing to the store itself.
 
 ### Restarting when the oplog is lost
 
@@ -33,37 +39,46 @@ A durable subscription that can't record its start position is refused, see [Dur
 
 ### Catch-up subscriptions
 
-The blocking MongoDB starter has a position catch-up [store its position while it replays](/docs/layer-0/catch-up-subscription/#resuming-a-replay-from-a-stored-checkpoint) every 1000 events.
+The blocking MongoDB starter configures the catch-up subscription to [store its position](/docs/layer-0/catch-up-subscription/#resuming-a-replay-from-a-stored-checkpoint) every 1000 events while it replays.
 
 The starter doesn't wait for a subscription that replays history unless its [`startupMode`](/docs/spring-boot/subscription-annotations/#subscription-startup-mode) says so, so a failed blocking replay shows up as the `ERROR` it logs.
 
 ### Checkpoint fencing
 
-The MongoDB starter [fences checkpoints](/docs/layer-0/checkpoint-fencing/) for you without any wiring of your own. As long as subscriptions are not disabled it contributes a `SpringMongoLeaseCompetingConsumerStrategy` bean, and passes `strategy::fencingToken` everywhere it builds a model that writes checkpoints, whatever your `CheckpointStorage` bean is. Registering a `CompetingConsumerStrategy` bean yourself is the override, not the way to switch this on. Yours replaces the starter's at every injection point, including the fence's own lookup, whatever type yours is.
+The MongoDB starter [fences checkpoints](/docs/layer-0/checkpoint-fencing/) without any wiring of your own. As long as subscriptions are not disabled it contributes a `SpringMongoLeaseCompetingConsumerStrategy` bean. It passes `strategy::fencingToken` to `DurableSubscriptionModel` and `CatchupSubscriptionModel` as a `CompetingConsumerCheckpointWriteVersionSource`, whatever your `CheckpointStorage` bean is. A node that lost its lease and kept writing can't overwrite a checkpoint a faster node already advanced.
 
-If you register more than one `CompetingConsumerStrategy` bean of your own and mark none of them `@Primary`, the application does not start. Occurrent throws `AmbiguousCompetingConsumerStrategyException` while the context is being built, naming the beans it found. Give the one you want `@Primary`, so the others stay available for your own wiring while Occurrent knows which one fences.
+A `CompetingConsumerStrategy` bean of your own replaces the starter's at every injection point, including the fence's own lookup, whatever type yours is.
 
-A `CheckpointStorage` of your own that can't evaluate a write condition answers `false` from `evaluatesWriteConditions()`. The starter reads that answer at startup and refuses to run a store like this next to a `CompetingConsumerStrategy`, throwing `CheckpointStorageCannotFenceException`, rather than letting the first checkpoint write fail once a node holds its lease. There are two ways out of that. Answer `true` from `evaluatesWriteConditions()` if your store really does accept and refuse `notOlderThan` and `ifAbsent`, or set `occurrent.subscription.competing-consumer.fence-checkpoints=false` to keep the store you have. Every checkpoint is then written unconditionally, exactly as in 0.32.0, so a node that has lost its lease can move the checkpoint backward and the events between the two positions are delivered again. That stays inside the at-least-once contract.
+If you register more than one `CompetingConsumerStrategy` bean of your own and mark none of them `@Primary`, the application does not start. Occurrent throws `AmbiguousCompetingConsumerStrategyException` while the context is being built, and its message names the beans it found. Give the one you want `@Primary`, so the others stay available for your own wiring while Occurrent knows which one fences.
 
-Once every singleton exists, the fencing check also asks [`evaluatesWriteConditionsFor`](/docs/layer-0/checkpoint-fencing/), the per-id version, for the subscription ids you've registered, and throws `CheckpointStorageCannotFenceSubscriptionException`, naming the storage and every refused id, when the answer is `false` for at least one of them.
+A `CheckpointStorage` of your own that can't evaluate a write condition returns `false` from `evaluatesWriteConditions()`. With a `CompetingConsumerStrategy` present, startup then fails with `CheckpointStorageCannotFenceException`, instead of letting the first checkpoint write fail once a node holds its lease.
+
+You can fix that in two ways:
+
+* Return `true` from `evaluatesWriteConditions()`, if your store really does honor `notOlderThan` and `ifAbsent`.
+* Set `occurrent.subscription.competing-consumer.fence-checkpoints=false` to keep the store you have.
+
+With `fence-checkpoints=false`, every checkpoint is written unconditionally. A node that has lost its lease can then move the checkpoint backward, and the events between the two positions are delivered again. That stays inside the at-least-once contract.
+
+After Spring has created every singleton bean, the starter also calls [`evaluatesWriteConditionsFor`](/docs/layer-0/checkpoint-fencing/), the per-id version, for the subscription ids you've registered. It throws `CheckpointStorageCannotFenceSubscriptionException` when the result is `false` for at least one of them, and the message names the storage and every refused id.
 
 That check belongs to the blocking stack only and has no reactor equivalent. `ReactorDurableSubscriptionModel` reads `evaluatesWriteConditionsFor` before recording a subscription's first position instead, where a `false` answer keeps the unconditional write and gets a `WARN` saying so.
 
 ### Manual start
 
-`occurrent.subscription.mode=manual` wraps the subscription model in a [`ManualStartSubscriptionModel`](/docs/layer-0/subscription-life-cycle/#starting-subscriptions-manually), so subscribing only registers a subscription and nothing runs until you start it. A health check or leader election can then call `start()` to start every subscription, or `resumeSubscription(id)` to start one. The starter uses the three-argument `stoppedByDefault(SubscriptionModel, GlobalCheckpointSource, CheckpointStorage)` overload, which records a registration's start position at registration instead of at start.
+`occurrent.subscription.mode=manual` wraps the subscription model in a [`ManualStartSubscriptionModel`](/docs/layer-0/subscription-life-cycle/#starting-subscriptions-manually). [Deferring subscription startup](/docs/spring-boot/starter/#deferring-subscription-startup) describes how to start the subscriptions.
 
 ### Recording appends during a catch-up
 
-When a subscription model's [`listenForCatchup`](/docs/layer-0/subscription-life-cycle/) returns `false`, the starter polls `isCatchingUp` instead, for each projection that records its appends. The projection then records nothing for the whole catch-up, and a catch-up that starts and finishes between two polls goes unnoticed.
+When a subscription model's [`listenForCatchup`](/docs/layer-0/subscription-life-cycle/) returns `false`, the starter polls `isCatchingUp` instead, for each projection with [`recordAppliedAppends = true`](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection). A catch-up that starts and finishes between two polls goes unnoticed, as [`@Projection`](/docs/spring-boot/projection-annotation/#what-a-true-answer-means-and-what-it-doesnt) describes.
 
 ## Synchronous subscriptions
 
 The starter wires a `SpringTransactionExecutor` (backed by `TransactionTemplate`, or `TransactionalOperator` on the reactive starter) by default, so a `@SynchronousSubscription` handler that writes to the same MongoDB commits atomically with the event write, without a call-site `@Transactional`.
 
-Annotate a handler method with `@SynchronousSubscription` (`org.occurrent.annotation.SynchronousSubscription`). It is the synchronous counterpart of [`@Subscription`](/docs/spring-boot/subscription-annotations/) and carries only an `id` and optional `eventTypes`, none of the asynchronous-only attributes (`startAt`, `resumeBehavior`, `startupMode`), which have no meaning for at-write-time dispatch.
+Annotate a handler method with `@SynchronousSubscription` (`org.occurrent.annotation.SynchronousSubscription`). It is the synchronous counterpart of [`@Subscription`](/docs/spring-boot/subscription-annotations/) and has only an `id` and an optional `eventTypes`. `startAt`, `resumeBehavior` and `startupMode` don't exist on it, because the handler runs during the write.
 
-The starter's auto-configured `SynchronousSubscriptionModel` bean is wired with a `DataFieldReader` automatically when `occurrent-common-inmemory-filter-matching-jackson` is on the classpath, so a `@SynchronousSubscription` handler filtering on `Filter.data(...)` works without extra configuration. See [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
+[Filtering on payload data](#filtering-on-payload-data) covers filtering on `Filter.data(...)` in a `@SynchronousSubscription` handler.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -97,11 +112,13 @@ The starter's auto-configured `SynchronousSubscriptionModel` bean is wired with 
   </TabItem>
 </Tabs>
 
-Because the starter wires a Spring-backed `TransactionExecutor` by default, the handler above already commits atomically with the event write. Add `@Transactional` to the method to compose your own transaction on top. On the same MongoDB it joins the write's transaction, and on a different datastore it commits independently.
+Add `@Transactional` to the method to compose your own transaction on top. On the same MongoDB it joins the write's transaction, and on a different datastore it commits independently.
 
 ## Filtering on payload data
 
-Add `occurrent-common-inmemory-filter-matching-jackson` to the classpath and the starter (both the blocking one and the [reactive](/docs/spring-boot/starter/#reactive-spring-boot-starter) one) contributes a `DataFieldReader` bean backed by `JacksonDataFieldReader`. The auto-configured `SynchronousSubscriptionModel` bean picks it up automatically, so a `data` filter on a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/) works once the artifact is on the classpath. Define your own `DataFieldReader` bean instead to replace it. Without either, that same filter still refuses, naming the artifact to add. [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data) explains the `DataFieldReader` itself. A hand-built `PushSubscriptionModel` isn't managed by the starter, so pass the reader to its constructor yourself if you need one there too.
+Add `occurrent-common-inmemory-filter-matching-jackson` to the classpath and the starter (both the blocking one and the [reactive](/docs/spring-boot/starter/#reactive-spring-boot-starter) one) contributes a `DataFieldReader` bean backed by `JacksonDataFieldReader`. The auto-configured `SynchronousSubscriptionModel` bean picks it up automatically, so a `data` filter on a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/) works once the artifact is on the classpath. Define your own `DataFieldReader` bean instead to replace it. Without either, the filter throws an exception whose message names the artifact to add.
+
+[Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data) explains the `DataFieldReader` itself. A hand-built `PushSubscriptionModel` isn't managed by the starter, so pass the reader to its constructor yourself if you need one there too.
 
 ## Command dispatch
 
