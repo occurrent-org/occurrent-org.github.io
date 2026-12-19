@@ -25,9 +25,9 @@ import StarUs from "../../components/StarUs.astro";
 
 <div class="landing-section landing-code">
 
-## Your domain is a function. Occurrent runs it.
+## Domain functions and the application service
 
-Write your domain as a pure function from past events to new events. The application service loads the stream, runs your function, and appends the new events under optimistic concurrency.
+Write your domain as a pure function from past events to new events. The application service loads the stream, runs your function, and appends the new events. If another write changed the stream in between, it runs your function again with the new history.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -36,8 +36,6 @@ Write your domain as a pure function from past events to new events. The applica
     // with no dependency on Occurrent.
     List<GameEvent> handle(List<GameEvent> history, GameCommand command) { ... }
 
-    // Occurrent's application service loads the stream, runs your function,
-    // and appends the new events under optimistic concurrency.
     ApplicationService<GameEvent> applicationService = new GenericApplicationService<>(eventStore, cloudEventConverter);
     applicationService.execute(gameId, history -> handle(history, command));
     ```
@@ -49,8 +47,6 @@ Write your domain as a pure function from past events to new events. The applica
     // with no dependency on Occurrent.
     fun handle(history: List<GameEvent>, command: GameCommand): List<GameEvent> { ... }
 
-    // Occurrent's application service loads the stream, runs your function,
-    // and appends the new events under optimistic concurrency.
     val applicationService = GenericApplicationService(eventStore, cloudEventConverter)
     applicationService.execute(gameId) { history -> handle(history, command) }
     ```
@@ -61,9 +57,9 @@ Write your domain as a pure function from past events to new events. The applica
 
 <div class="landing-section">
 
-## Stream or DCB, the same event store and domain model
+## Stream or Dynamic Consistency Boundary (DCB), the same event store and domain model
 
-Both application services run against the same event store, a single store with stream and [DCB](/docs/layer-0/dcb-event-store/) capabilities. The `decide` and `evolve` are identical too. A DCB decider only adds the consistency boundary the command reads and the tags for the events it writes, so a rule can span more than one entity without a shared stream.
+Instead of one `handle` function, a [decider](/docs/overview/deciders/) splits the domain into `decide` (command to events) and `evolve` (event to state). `DeciderApplicationService` and `DcbDeciderApplicationService` run it against the same event store, a single store with stream and [Dynamic Consistency Boundary (DCB)](/docs/layer-0/dcb-event-store/) capabilities. The `decide` and `evolve` functions are identical in both. A DCB decider only adds the consistency boundary the command reads and the tags for the events it writes, so a rule can span more than one entity without a shared stream.
 
 <div class="landing-compare">
 <div>
@@ -135,40 +131,37 @@ Occurrent is built in [layers](/docs/overview/layers/). Each one is built from t
 <CardGrid>
   <LinkCard title="Layer 0: CloudEvents" href="/docs/layer-0/" description="An event store and subscriptions that read and write CloudEvents. Full control over how events are stored, for infrastructure such as a forwarder or an audit log." />
   <LinkCard title="Layer 1: Domain events" href="/docs/layer-1/" description="Your own event types, mapped to CloudEvents for you. The ApplicationService, queries, subscriptions, projections, snapshots and sagas. Most applications start here." />
-  <LinkCard title="Spring Boot" href="/docs/spring-boot/" description="A starter that wires the event store, subscriptions and converter, and annotations such as @Subscription, @Projection and @Saga that need no wiring code." />
-  <LinkCard title="Layer 3: Your own framework" href="/docs/layer-3/your-own-framework/" description="Build a framework shaped after your own business from the layer 1 parts. Occurrent gives you the bricks." />
+  <LinkCard title="Layer 2: Spring Boot" href="/docs/spring-boot/" description="A starter that wires the event store, subscriptions and converter, and annotations such as @Subscription, @Projection and @Saga that need no wiring code." />
+  <LinkCard title="Layer 3: Your own framework" href="/docs/layer-3/your-own-framework/" description="Combine the layer 1 parts into a framework for your own domain." />
 </CardGrid>
 
 </div>
 
 <div class="landing-section">
 
-## What is Occurrent?
+## Design principles
 
 <CardGrid>
   <Card title="Unintrusive" icon="seti:java">
     Design your domain model without _any_ dependency on Occurrent or any other library. Express it with pure functions that return events, and use Occurrent to store them.
   </Card>
-  <Card title="Simple" icon="puzzle">
+  <Card title="Modular" icon="puzzle">
     Pick only the libraries you need. There's no all or nothing.
   </Card>
   <Card title="Control" icon="setting">
-    You're in control. Magic is kept to a minimum, and data is stored in a standard format, [CloudEvents](https://cloudevents.io/). You serialize and deserialize the event data yourself.
+    You decide how your event data is serialized and deserialized.
   </Card>
   <Card title="Composable" icon="random">
     Use the Occurrent components as building blocks for your own pipelines. They're small, so you can rewrite one to fit your needs, or write your own domain specific layer on top of Occurrent.
   </Card>
   <Card title="Library" icon="open-book">
-    Designed to be used as a library, not a framework, as far as possible.
+    Most modules are libraries your code calls. The Spring Boot starter and its annotations are the exception, because they call your code.
   </Card>
   <Card title="Pragmatic" icon="approve-check">
-    Need consistent projections? Write projections and events in the same transaction, with tools you already know such as Spring's `@Transactional`.
+    Write projections and events in the same MongoDB transaction, with Spring's `@Transactional`.
   </Card>
   <Card title="Interoperable" icon="external">
-    [CloudEvents](https://cloudevents.io/) is a [CNCF](https://www.cncf.io/) specification for describing event data in a common way, across services and platforms.
-  </Card>
-  <Card title="Data format" icon="document">
-    Events are stored as CloudEvents in the database too, so you can use the database to your advantage. Create your own indexes for fast and fully consistent queries on one event stream, or several.
+    Events are stored as [CloudEvents](https://cloudevents.io/), a [CNCF](https://www.cncf.io/) specification, so any tool that reads CloudEvents can read your stored events without Occurrent. You can create your own database indexes and run queries straight against the events collection, with no read model to lag behind.
   </Card>
 </CardGrid>
 
@@ -176,7 +169,7 @@ Occurrent is built in [layers](/docs/overview/layers/). Each one is built from t
 
 <div class="landing-section">
 
-## Works with what you already use
+## Supported stores and frameworks
 
 <div class="landing-chips">
   <a href="/docs/stores/mongodb-event-stores/">MongoDB</a>

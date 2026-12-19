@@ -27,7 +27,7 @@ The [upgrade guide](https://github.com/johanhaleby/occurrent/blob/main/doc/migra
 
 ## Repairing events damaged before 0.34.0<HeadingBadge text="Added in 0.34.0" />
 
-On 0.33.0 and earlier, `updateEvent` on a MongoDB event store could damage the values the store owns, an event's `position`, its DCB tags, its `streamId` and its `streamVersion`:
+On 0.33.0 and earlier, `updateEvent` on a MongoDB event store could damage the values the store owns, an event's `position`, its DCB tags, its `streamId` and its `streamVersion`. A DCB event stores its tags twice, as the `dcbtags` CloudEvent extension (a string) and as the indexed `dcbTags` array the store builds from it:
 
 * It wrote `position` back as a string instead of a number.
 * It didn't write back the indexed `dcbTags` array of a DCB event.
@@ -65,7 +65,7 @@ So `requireRepairedEvents(true)` also finds damage the warning can't see:
 * a tag array that is missing or names other tags
 * an event collection renamed without its `_position` collection
 
-A non-DCB event with no `position` field at all is left to `requireBackfilledPosition`.
+A non-DCB event with no `position` field at all is left to `requireBackfilledPosition`, which is [a separate startup check](#what-the-repair-restores-and-what-it-cannot-find).
 
 The Spring Boot starters have no property for `requireRepairedEvents`, so with Spring Boot you define your own `EventStoreConfig` bean to turn it on.
 
@@ -121,7 +121,7 @@ It doubles the wait before each new attempt, up to 2 seconds, never stops trying
 
 Any other error ends the run at once, a user without the privileges the run needs for example. So does finding no server before the driver's server selection timeout runs out. Fix the cause and start the run again.
 
-The repair fixes the stored events, not the checkpoints of your subscriptions. A consumer that reads in position order, a position-based catch-up for example, may have moved past a repaired event's position before the repair reached that event. It never goes back for it.
+The repair fixes the stored events, not the checkpoints of your subscriptions. A consumer that reads in position order, a position-based catch-up for example, may have moved past a repaired event's position before the repair reached that event. The consumer doesn't go back for it.
 
 `UpdateEventRepairResult.minRepairedPosition()` and `maxRepairedPosition()` give the lowest and highest position the run repaired, and the finished run logs the same two numbers:
 

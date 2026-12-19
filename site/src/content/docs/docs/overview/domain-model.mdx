@@ -1,8 +1,8 @@
 ---
 title: "Your domain model"
-description: "How to shape your domain model so it plugs into the ApplicationService."
+description: "How to write your domain model so the ApplicationService can run it."
 sidebar:
   order: 6
 ---
 
-Occurrent needs nothing from your domain model. Commands, events and state are your own types, and a domain function is a plain function from the events so far to the new events. These pages show how to shape that model so it plugs into the [application service](/docs/layer-1/application-service/), either with plain functions or with a [decider](/docs/overview/deciders/).
+Occurrent needs nothing from your domain model. Commands, events and state are your own types, and a domain function is a plain function from the events so far to the new events. [Commands](/docs/overview/commands/) and [Deciders](/docs/overview/deciders/) show two ways to write that model for the [application service](/docs/layer-1/application-service/).
