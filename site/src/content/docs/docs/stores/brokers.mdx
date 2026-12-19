@@ -173,7 +173,7 @@ Pass `bindings(Set)` to a source builder when a resolver can't express the bindi
 
 An empty set fails `build()` with an `IllegalStateException` on Kafka, and on RabbitMQ unless `declareTopology(false)` is set, which declares no bindings at all. A source bound to nothing would receive no events while still looking healthy.
 
-A binding can only reduce what your handler receives, never add to it. A routing key or a topic name can only express an event type, so the broker can't see a stream id, a data field or a time range. `SubscriptionFilterMatcher` still decides what your handler sees once the message arrives.
+A binding only changes which messages the broker delivers. It never changes what your handler receives. A routing key or a topic name can only express an event type, so the broker can't see a stream id, a data field or a time range. `SubscriptionFilterMatcher` still decides what your handler sees once the message arrives.
 
 A binding you derive this way has to stay at least as inclusive as the subscription's own filter. A narrower one stops an event from reaching a matcher that would have accepted it, and your projection or saga never receives that event.
 
@@ -217,7 +217,7 @@ A source acts on the `RoutingOutcome` that `acceptOrDefer(..)` returns for each 
 
 A running replay finishes by itself, so redelivering a message held for it eventually delivers it. A stopped model, a paused subscription and a stopped catch-up all wait for someone to start them again. Until then, redelivering a held message does not deliver it.
 
-[RabbitMQ](/docs/stores/rabbitmq-and-kafka/) and [Kafka](/docs/stores/rabbitmq-and-kafka/#kafka) show the wiring, the configuration each one requires, and how each one acknowledges a message.
+Both brokers ship both sources as plain classes you construct yourself, without Spring Boot. [RabbitMQ](/docs/stores/rabbitmq-and-kafka/) and [Kafka](/docs/stores/rabbitmq-and-kafka/#kafka) show the wiring, the configuration each one requires, and how each one acknowledges a message.
 
 ### Handing a message back to the broker
 

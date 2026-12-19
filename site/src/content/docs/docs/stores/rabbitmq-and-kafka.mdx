@@ -48,7 +48,7 @@ Build the source before delivery to its model or feed starts. Delivery starts wi
 
 Behind a `CatchupThenPushSubscriptionModel`, also pass `readinessSource(catchupThenPush::isReadyForLiveDelivery)` to the builder. The source then stops pulling messages while the replay runs. That only saves round trips to the broker, because a message that arrives before the catch-up has reached live delivery is reported `DEFERRED` and never acknowledged either way.
 
-The source calls `acceptOrDefer(...)` rather than `accept(...)`. It routes the event the same way, but tells the model that the broker can send the event again later.
+The source calls `acceptOrDefer(...)` rather than `accept(...)`. It routes the event the same way, but tells the model that the broker can send the event again later, so the model can refuse the event instead of holding on to it.
 
 `acceptOrDefer(...)` returns a refusal as an outcome, `REFUSED` or `NOT_DELIVERABLE`, and throws only when the subscription's filter or handler throws. The source decides what to do with a message from the returned `RoutingOutcome` alone.
 

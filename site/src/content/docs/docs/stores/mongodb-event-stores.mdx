@@ -134,7 +134,7 @@ An implementation that uses Spring's [MongoTemplate](https://docs.spring.io/spri
 
 ## When to use?
 
-If you're already using Spring and you don't need reactive support then this is a good choice. You can use the `@Transactional` annotation to write events and views in the same transaction. A failing view update then also rolls back the events. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions).
+If you're already using Spring and you don't need reactive support then this is a good choice. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
 
 ## Dependencies
 
@@ -266,7 +266,7 @@ An implementation that uses Spring's [ReactiveMongoTemplate](https://docs.spring
 
 ## When to use?
 
-If you're already using Spring and want to use the reactive driver ([project reactor](https://projectreactor.io/)) then this is a good choice. It uses the `ReactiveMongoTemplate` to write events to MongoDB. You can use the `@Transactional` annotation to write events and views in the same transaction. A failing view update then also rolls back the events. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions).
+If you're already using Spring and want to use the reactive driver ([project reactor](https://projectreactor.io/)) then this is a good choice. It uses the `ReactiveMongoTemplate` to write events to MongoDB. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
 
 ## Dependencies
 

@@ -13,7 +13,7 @@ Occurrent's own MongoDB and in-memory `EventStore` implementations are all check
 
 <Dependency artifact="occurrent-tck-eventstore-blocking" scope="test" />
 
-Depend on it in test scope. The suite classes are in the artifact's `src/main`, so they show up as ordinary classes in your IDE, even though you only extend them from a test.
+Depend on it in test scope. The suite classes are in the artifact's `src/main`, not `src/test`, so that their JUnit 5 base classes end up on your test compile path. That makes them ordinary classes in your IDE, even though you only extend them from a test.
 
 You extend one of the concrete suites, once per capability your store supports, and hand it an `EventStoreFixture` that builds a store holding no events:
 
@@ -59,7 +59,7 @@ A store that hands out no global position at all is a legitimate design too. Dec
 
 `DcbEventStoreConformance` covers reading by criteria (event types, tags, exclusions, and combinations of them), read-range options, `exists`/`count`, append results, and append-condition semantics, but doesn't test how your store enforces a condition under contention. `DcbConcurrencyConformance` covers that instead, by starting several writers at the same instant (`ConcurrentRendezvous`, from `occurrent-tck-common`) against overlapping and disjoint consistency boundaries, and asserting exactly one winner where boundaries overlap and no false conflicts where they don't. A loser must throw `DcbAppendConditionNotFulfilledException`, not a raw duplicate-key or write-conflict error leaking up from the underlying storage.
 
-The fixture also declares `appendConditionModel()`, one of two ways a store can evaluate an append condition that includes the position returned by an earlier read: `EXACT_CRITERIA`, comparing the condition against the exact query criteria (the in-memory store's approach), or `TAG_MARKER`, comparing by tag (the approach all three MongoDB stores take, see [ADR 21](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0021-dcb-write-path-query-scoped-concurrency.md)). A few edge-case assertions in `DcbEventStoreConformance` branch on this, so declare whichever your store actually implements.
+The fixture also declares `appendConditionModel()`, one of two ways a store can evaluate an append condition that carries the `DcbConsistencyToken` returned by an earlier read: `EXACT_CRITERIA`, comparing the condition against the exact query criteria (the in-memory store's approach), or `TAG_MARKER`, comparing by tag (the approach all three MongoDB stores take, see [ADR 21](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0021-dcb-write-path-query-scoped-concurrency.md)). A few edge-case assertions in `DcbEventStoreConformance` branch on this, so declare whichever your store actually implements.
 
 If your store supports both `STREAM` and `DCB` against the same underlying storage, add `DcbStreamInteropConformance`. It checks that the two views stay logically separate over one physical store. A DCB read never sees a stream-written event, a stream write throws `IllegalArgumentException` for an event with DCB tags, and both still share a single global position sequence.
 

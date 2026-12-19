@@ -206,6 +206,6 @@ Two shortcuts when a test needs more than one subscription:
 subscriptions.startAll();
 ```
 
-Both rest on the model being able to list its subscriptions, through `IntrospectableSubscriptions`. The in-memory, Spring MongoDB and native MongoDB models implement it, and so does the competing consumer model, which also reports a consumer still waiting for its lock. `CatchupThenPushSubscriptionModel` implements it too, delegating to the live feed it wraps.
+Both rest on the model being able to list its subscriptions, through `IntrospectableSubscriptions`. The in-memory, Spring MongoDB and native MongoDB models implement it, and so does the competing consumer model, which also reports a consumer still waiting for its lock. `CatchupThenPushSubscriptionModel` implements it too since 0.32.0, delegating to the live feed it wraps.
 
 If you name an id that does not exist, the failure lists the ids that do.
