@@ -52,7 +52,7 @@ These configure the store that records applied appends for [`@Projection(recordA
 | `occurrent.projection.applied-append.wait-backoff.initial` | `25ms` | How long `waitUntilApplied` waits before it checks again the first time. |
 | `occurrent.projection.applied-append.wait-backoff.max` | `250ms` | The longest wait between two checks. |
 | `occurrent.projection.applied-append.wait-backoff.multiplier` | `2.0` | What the wait is multiplied by after each check that found the append not yet applied. |
-| `occurrent.projection.applied-append.replay-poll.initial` | `200ms` | The first interval between the starter's checks for a catch-up and a pending clear. [`@Projection`](/docs/spring-boot/projection-annotation/#properties) describes what each check does. |
+| `occurrent.projection.applied-append.replay-poll.initial` | `200ms` | The first interval between the starter's checks of a projection that just registered, or that still has a catch-up or a clear pending. [`@Projection`](/docs/spring-boot/projection-annotation/#properties) describes what each check does. |
 | `occurrent.projection.applied-append.replay-poll.max` | `5s` | The longest interval between two checks. |
 | `occurrent.projection.applied-append.replay-poll.multiplier` | `2.0` | What the interval is multiplied by after each check that found nothing to do. |
 

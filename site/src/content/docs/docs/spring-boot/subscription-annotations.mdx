@@ -81,7 +81,7 @@ Three annotations register asynchronous subscriptions:
 
 | Annotation | Receives |
 | - | - |
-| `@Subscription` | Both stream-written and [DCB](/docs/layer-0/dcb-event-store/)-appended events on an event store that has both capabilities, filtered by event type, with catch-up over the shared global position. |
+| `@Subscription` | Both stream-written and [DCB](/docs/layer-0/dcb-event-store/)-appended events on an event store that has both capabilities, filtered by event type, with catch-up over the shared global position. Since 0.30.0. |
 | `@StreamSubscription` | Stream events only. It is configured the same way as `@Subscription`, described below. Its `startAt` takes the nested `StreamSubscription.StartPosition`, where replaying from the start is `BEGINNING_OF_TIME` rather than `BEGINNING`. |
 | [`@DcbSubscription`](/docs/layer-1/dcb-with-domain-events/#subscribing-to-dcb-events) | DCB events only, with tag-based filtering. |
 
@@ -143,8 +143,8 @@ The combination of start and resume behavior can enable various use cases. For e
 | StartPosition | ResumeBehavior | Use Case |
 | - | - | - |
 | `BEGINNING` | `DEFAULT` | Start a new subscription from "beginning of time", but when the app is restarted, continue from the last processed event (i.e. don't replay all historic events again). |
-| `BEGINNING` | `SAME_AS_START_AT` | The subscription replays all historic events on every start, including a restart. |
-| `NOW` | `SAME_AS_START_AT` | The subscription always starts from "now" and ignores the historic events, including on restart. |
+| `BEGINNING` | `SAME_AS_START_AT` | The subscription replays all historic events on every start, including a restart, effectively making it an in-memory subscription. |
+| `NOW` | `SAME_AS_START_AT` | The subscription always starts from "now" and ignores the historic events, including on restart, effectively making it an in-memory subscription. |
 | `NOW` | `DEFAULT` | The subscription start subscribing to events from "now" when created, but continue (resume) from the last received event on restart. |
 | `DEFAULT` | `DEFAULT` | Same as `NOW` with `DEFAULT`. This is the default behavior if start position and resume behavior are not specified. |
 
@@ -182,7 +182,7 @@ If `DomainEvent` is a sealed interface/class (as in the examples above), then al
   </TabItem>
 </Tabs>
 
-The filter Occurrent derives from a sealed type matches the declared type and every concrete type it permits. That only matters if you wrote a `CloudEventTypeMapper` that maps a whole hierarchy onto the type string of the type it was declared with. No mapper Occurrent ships stores an event under a sealed interface's own type.
+The filter Occurrent derives from a sealed type matches the declared type and every concrete type it permits. That only matters if you wrote a `CloudEventTypeMapper` that maps a whole hierarchy onto the type string of the type it was declared with, because a subscription on such a hierarchy used to receive nothing. No mapper Occurrent ships stores an event under a sealed interface's own type.
 
 If you declare a type listed as refused in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/), Spring Boot startup fails. The message names the type and points you at `eventTypes()`. That section lists which types are refused where.
 

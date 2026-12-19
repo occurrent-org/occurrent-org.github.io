@@ -71,7 +71,7 @@ One trap to watch out for is that `MongoDBContainer.getReplicaSetUrl()` with no 
   </TabItem>
 </Tabs>
 
-The extension bean clears checkpoints on its own. It applies `clearingCheckpoints(..)` automatically when the context has exactly one `CheckpointStorage` bean, so an application with a single checkpoint store needs no further configuration. Your event store and subscription model are otherwise left as the application wires them, so the test runs against the same change streams, checkpoints and catch-up as production.
+Since 0.33.0, the extension bean clears checkpoints on its own. It applies `clearingCheckpoints(..)` automatically when the context has exactly one `CheckpointStorage` bean, so an application with a single checkpoint store needs no further configuration. Your event store and subscription model are otherwise left as the application wires them, so the test runs against the same change streams, checkpoints and catch-up as production.
 
 `@EnableOccurrentTesting` wires the extension for the module you added as a test dependency, `occurrent-testing-junit-jupiter-blocking`, `occurrent-testing-junit-jupiter-reactor`, or both. An application using both stacks at once gets two extension beans, one per stack, autowired by type.
 
@@ -141,7 +141,7 @@ The checkpoints have to go too, which is what `clearingCheckpoints` is for. Resu
 
 `clearingCheckpoints` works through `CheckpointStorage` rather than a collection name, so it is right whether your checkpoints live beside the events or in Redis.
 
-`clearingCheckpointsFor(checkpointStorage, ids...)` takes the ids of subscriptions that aren't registered with the model yet when the test starts.
+`clearingCheckpointsFor(checkpointStorage, ids...)` takes the ids of subscriptions that aren't registered with the model yet when the test starts, for the same reason `start("someId")` sometimes needs an id the model hasn't registered.
 
 The in-memory subscription model does not have this problem. Events written while a subscription is stopped are dropped rather than queued, so there is nothing to catch up on when a later test starts it again.
 

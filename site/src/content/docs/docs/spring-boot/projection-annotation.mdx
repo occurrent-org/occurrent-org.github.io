@@ -91,8 +91,8 @@ The `@Configuration` plus `@Bean` form still works, and is handy for grouping se
 With both `store` and `storeName` unset, the store is the first of these that exists:
 
 1. The unique `MaterializedView` bean.
-2. A `ViewStateRepository`.
-3. A `CrudRepository`.
+2. The unique `ViewStateRepository` bean.
+3. The unique `CrudRepository` bean.
 4. The Mongo default, on the blocking stack only.
 
 The reactive stack has no Mongo default, so an unset pair only resolves there if a unique `MaterializedView` or `ViewStateRepository` bean exists. Naming a `store` type or a `storeName` with no matching bean fails startup.
@@ -140,7 +140,7 @@ On a DCB store, point the factory method at a `DcbProjection` instead and the su
 
 You choose where the projection is stored. `store` selects the bean by type, `MaterializedView`, `ViewStateRepository`, or a `CrudRepository` subinterface on the blocking stack (no `CrudRepository` on reactive), and `storeName` selects by name on its own or alongside `store` to disambiguate. Leave both unset to fall back to the convention resolution described above. It's the same store abstraction [`ProjectionRunner.project(...)`](/docs/layer-1/projections/#maintaining-a-stored-read-model) already takes as a method argument, just resolved through the annotation instead of passed in code.
 
-On the MongoDB starter, leaving `store` and `storeName` unset with no matching bean in the context falls back to `MongoProjectionStoreProvider`. Its `save` and `saveAll` throw `IllegalStateException` when the state's `@Id` doesn't match the projection key, the same check [`view.materialized(mongoOperations)` and `view.materialized(crudRepository)` make](/docs/layer-1/views/#materializing-with-spring) for a hand-wired store.
+On the MongoDB starter, leaving `store` and `storeName` unset with no matching bean in the context falls back to `MongoProjectionStoreProvider`. Since 0.33.0, its `save` and `saveAll` throw `IllegalStateException` when the state's `@Id` doesn't match the projection key, the same check [`view.materialized(mongoOperations)` and `view.materialized(crudRepository)` make](/docs/layer-1/views/#materializing-with-spring) for a hand-wired store. Before 0.33.0 a mismatch silently wrote to the wrong document.
 
 ## Read-your-writes (synchronous mode)
 
@@ -420,3 +420,4 @@ You don't [start a feed](/docs/layer-0/push-subscription-failures/#skipping-the-
 
 Without the starter, [Catching up, then resuming](/docs/layer-1/projections/#catching-up-then-resuming) shows how plain code gets the same catch-up-then-resume behaviour.
 
+`@Projection` and `@DcbSubscription` run the same replay-then-resume check internally for `resumeBehavior = DEFAULT`. `@Projection` subscribes through the Spring catch-up composite, so it always gets the catch-up-capable path.

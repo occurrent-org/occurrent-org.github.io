@@ -29,7 +29,7 @@ Next create a Spring Boot application annotated with `@SpringBootApplication`, a
 
 * A durable Spring MongoDB competing consumer subscription model (`SubscriptionModel`)
 
-* A Jackson 3 `CloudEventConverter`. It uses a reflection based cloud event type mapper that uses the fully-qualified class name as cloud event type (you _should_ override this bean for production use cases). You can do this, for example, by doing:
+* A Jackson 3 `CloudEventConverter`, autoconfigured by default since 0.20.1. It uses a reflection based cloud event type mapper that uses the fully-qualified class name as cloud event type (you _should_ override this bean for production use cases). You can do this, for example, by doing:
 
   ```java
   @Bean
