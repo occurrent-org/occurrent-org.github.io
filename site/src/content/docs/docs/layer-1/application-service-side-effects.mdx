@@ -80,13 +80,15 @@ Pass it as a side effect in `ExecuteOptions`:
 
 `registerGameAsOngoingWhenGameWasStarted` is now called after the events returned from `WordGuessingGame.guessWord(..)` are written to the event store. You can combine `filter(...)` and `sideEffect(...)` on the same options object.
 
-A side effect is not the same as a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/). A side effect is a closure you pass at each call site, whereas a synchronous subscription is declared once and reacts to every matching write, the same way an asynchronous subscription does. Use a synchronous subscription when the reaction should be declared once and decoupled from the call, or should commit atomically with the write through a `TransactionExecutor`.
+A side effect is not the same as a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/). A side effect is a closure you pass at each call site, whereas a synchronous subscription is declared once and reacts to every matching write, the same way an asynchronous subscription does. Use a synchronous subscription when the reaction should be declared once and decoupled from the call, or should commit atomically with the write when you configure a [`TransactionExecutor`](/docs/layer-1/synchronous-subscriptions/#the-transaction-model).
 
-The older `SideEffect.executeSideEffect(...)` helper (formerly `PolicySideEffect.executePolicy(...)`) still works, but `ExecuteOptions.sideEffect(...)` replaces it in new code.
+The `SideEffect.executeSideEffect(...)` helper still works, but use `ExecuteOptions.sideEffect(...)` in new code.
 
-## Application Service Transactional Side-Effects
+## Application Service transactional side-effects
 
-In the example above, writing the events to the event store and executing synchronous side effects is not an atomic operation. If your app crashes after one side effect has run, but before the rest of the work completes, you will need to handle idempotency. But if your side effects write data to the same database as the event store, you can make use of transactions to write everything atomically. This is very easy if you're using a [Spring EventStore](/docs/stores/mongodb-event-stores/#eventstore-with-spring-mongotemplate-blocking). What you need to do is to wrap the `ApplicationService` provided by Occurrent in your own application service, something like this:
+In the example above, writing the events to the event store and executing synchronous side effects is not an atomic operation. If your app crashes after one side effect has run but before the rest of the work completes, a retry runs the side effects again, so they must be safe to run twice.
+
+If your side effects write data to the same database as the event store, you can use transactions to write everything atomically. With a [Spring EventStore](/docs/stores/mongodb-event-stores/#eventstore-with-spring-mongotemplate-blocking), wrap the Occurrent `ApplicationService` in your own `@Transactional` service:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -127,9 +129,9 @@ In the example above, writing the events to the event store and executing synchr
   </TabItem>
 </Tabs>
 
-Given that you've defined a `MongoTransactionManager` in your Spring Boot configuration (and use this when creating your [event store instance](/docs/stores/mongodb-event-stores/#eventstore-with-spring-mongotemplate-blocking)) the side effects and events are written atomically in the same transaction!
+Given that you've defined a `MongoTransactionManager` in your Spring Boot configuration (and use this when creating your [event store instance](/docs/stores/mongodb-event-stores/#eventstore-with-spring-mongotemplate-blocking)) the side effects and events are written atomically in the same transaction.
 
-## Application Service Kotlin Extensions
+## Application Service Kotlin extensions
 
 <a id="kotlin-helper-functions" />If you're using [Kotlin](https://kotlinlang.org/), the domain function you pass to `execute` is a `(List<E>) -> List<E>` lambda that binds directly to the Java `execute(..., Function<List<E>, List<E>>)` member:
 

@@ -13,7 +13,9 @@ To create a custom cloud event converter first depend on:
 
 <Dependency artifact="occurrent-cloudevent-converter-api" />
 
-Let's have a look at a naive example of how we can create a custom converter that converts domain events to cloud events (and vice versa). This cloud event converter can then be used with the [generic application service](/docs/layer-1/application-service/) (the application service implementation provided by Occurrent) and other Occurrent components that requires a `CloudEventConverter`. Note that instead of using the code below you might as well use the [Jackson CloudEvent Converter](/docs/layer-1/cloudevent-conversion/#jackson-cloudevent-converter), this is just an example showing how you could roll your own.
+You don't need to write your own converter. The [Jackson CloudEvent converter](/docs/layer-1/cloudevent-conversion/#jackson-cloudevent-converter) already converts domain events to CloudEvents and back. The example below shows how to write your own, in a naive form.
+
+A custom converter can be used with the [generic application service](/docs/layer-1/application-service/) (the application service implementation provided by Occurrent) and other Occurrent components that require a `CloudEventConverter`.
 
 ```java
 import tools.jackson.core.JacksonException;
@@ -73,12 +75,20 @@ public class MyCloudEventConverter implements CloudEventConverter<DomainEvent> {
 ```
 
 :::note
-While this implementation works for simple cases, make sure that you think before simply copying and pasting this class into your own code base. The reason is that you may not need to serialize all data in the domain event to the data field (some parts of the domain event, such as id and type, is already present in the cloud event), and the "type" field contains the fully-qualified name of the class which makes it more difficult to move without losing backward compatibility. Also your domain events might not be serializable to JSON without conversion. For these reasons, it's recommended to create a more custom mapping between a cloud event and domain event.
+Don't copy this class into your own code base as it is. It works, but:
+
+- The `data` field doesn't need all of the domain event. The id and type are already CloudEvent attributes.
+- The type is the fully-qualified class name, so moving the class breaks the events you've already stored.
+- Your domain events might not be serializable to JSON without conversion.
+
+For these reasons, create a more custom mapping between a cloud event and a domain event.
 :::
 
 To see what the attributes mean in the context of event sourcing refer to the [CloudEvents](/docs/layer-0/cloudevents/) documentation. You can also have a look at [GenericApplicationServiceTest.java](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/application/service/blocking/src/test/java/org/occurrent/application/service/blocking/generic/GenericApplicationServiceTest.java) for an actual code example.
 
-Note that if the data content type in the CloudEvent is specified as "application/json" (or a json compatible content-type) then Occurrent will automatically store it as [Bson](http://bsonspec.org/) in a MongoDB event store. The reason for this so that you're able to query the data, either by the [EventStoreQueries](/docs/layer-0/eventstore-queries/) API, or manually using MongoDB queries. In order to do this, the `byte[]` passed to `withData`, will be converted into a `org.bson.Document` that is later written to the database. This is not optimal from a performance perspective. A more performant option would be to make use of the `io.cloudevents.core.data.PojoCloudEventData` class. This class implements the `io.cloudevents.CloudEventData` interface and allows passing a pre-baked `Map` or `org.bson.Document` instance to it. Then no additional conversion will need to take place! Here's an example:
+If the data content type in the CloudEvent is "application/json" (or a JSON-compatible content type), a MongoDB event store stores the data as [Bson](http://bsonspec.org/). This lets you query the data, either with the [EventStoreQueries](/docs/layer-0/eventstore-queries/) API or with MongoDB queries.
+
+To do that, Occurrent converts the `byte[]` passed to `withData` into an `org.bson.Document` on every write, which costs some performance. `io.cloudevents.core.data.PojoCloudEventData` avoids the conversion. It implements `io.cloudevents.CloudEventData` and takes a ready-made `Map` or `org.bson.Document`. Here's an example:
 
 ```java
 import tools.jackson.databind.ObjectMapper;
@@ -164,6 +174,6 @@ public class MyCloudEventConverter implements CloudEventConverter<DomainEvent> {
 }        
 ```
 
-:::note
-Tip: Instead of working directly with maps, you can use Jackson to convert a DTO into a Map, by calling `jackson.convertValue(myDTO, new TypeReference<Map<String, Object>>() {})`.
+:::tip
+Instead of working directly with maps, you can use Jackson to convert a DTO into a Map, by calling `jackson.convertValue(myDTO, new TypeReference<Map<String, Object>>() {})`.
 :::

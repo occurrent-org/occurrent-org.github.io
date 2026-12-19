@@ -19,7 +19,7 @@ DomainEventQueries<DomainEvent> domainEventQueries = new DomainEventQueries<Doma
 Stream<DomainEvent> events = domainEventQueries.query(Filter.subject("someSubject"));
 ```
 
-There's also support for skip, limits and sorting and convenience methods for querying for a single event:
+There are also methods for querying by type and for a single event:
 
 ```java
 Stream<DomainEvent> events = domainEventQueries.query(GameStarted.class, GameEnded.class); // Find only events of this type
@@ -39,13 +39,20 @@ val event1 = domainEventQueries.queryOne<GameStarted>() // Find the first event 
 val event2 = domainEventQueries.queryOne<GamePlayed>(Filter.id("d7542cef-ac20-4e74-9128-fdec94540fda")) // Find event with this id
 ```
 
-`DomainEventQueries` also wraps `PositionOrderedReader.readInPositionOrder(..)`, the global-position-ordered read a push catch-up replays from. The `Stream` that read returns holds a database cursor on a MongoDB-backed store rather than a decoded list, which is what lets a large history stream instead of being loaded into memory up front, so close it when you are done, in a try-with-resources or Kotlin's `use`.
+`DomainEventQueries` also wraps `PositionOrderedReader.readInPositionOrder(..)`, which reads events in global position order.
+
+On MongoDB the returned `Stream` holds an open cursor, so a large history streams instead of being loaded into memory. Close it with try-with-resources or Kotlin's `use`.
 
 ## DCB Query DSL
 
-The Query DSL has a DCB counterpart, `org.occurrent.dsl.dcb.blocking.DcbDomainEventQueries`, that queries by a [`DcbCriteria`](/docs/layer-0/dcb-event-store/#the-dcb-event-store) (event types and tags) instead of a `Filter`, and returns domain events. Depend on `org.occurrent:occurrent-dcb-dsl-blocking` and wrap a regular `DomainEventQueries`. The [Spring Boot starter](/docs/spring-boot/starter/) registers one for you when the DCB capability is enabled, so you normally just inject it.
+The Query DSL has a DCB counterpart, `org.occurrent.dsl.dcb.blocking.DcbDomainEventQueries`, that queries by a [`DcbCriteria`](/docs/layer-0/dcb-event-store/#the-dcb-event-store) (event types and tags) instead of a `Filter`, and returns domain events. Depend on `org.occurrent:occurrent-dcb-dsl-blocking` and wrap a regular `DomainEventQueries`. The [Spring Boot starter](/docs/spring-boot/starter/) registers one for you when `occurrent.event-store.capabilities` includes `DCB`, so you normally just inject it.
 
-Which one to pick: use [`DomainEventQueries`](/docs/layer-1/querying-domain-events/) for ordinary queries by `Filter` and event type. It is capability-neutral, so on a store that has both capabilities it returns stream-written and DCB-appended events alike, exactly like the underlying [`EventStoreQueries`](/docs/layer-0/eventstore-queries/). Use `DcbDomainEventQueries` when a query needs DCB tags or a `DcbCriteria`, or when you need the read's consistency token and position for a later conditional append. It only adds the DCB queries on top, so the plain ones are still there through `domainEventQueries()`.
+| Use | When |
+| - | - |
+| `DomainEventQueries` | You query by `Filter` and event type. On a store that has both stream and DCB, it returns stream-written and DCB-appended events alike, exactly like the underlying [`EventStoreQueries`](/docs/layer-0/eventstore-queries/). |
+| `DcbDomainEventQueries` | A query needs DCB tags or a `DcbCriteria`, or you need the read's consistency token and position for a later conditional append. |
+
+`DcbDomainEventQueries` only adds the DCB queries on top, so the plain ones are still there through `domainEventQueries()`.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -74,4 +81,4 @@ Which one to pick: use [`DomainEventQueries`](/docs/layer-1/querying-domain-even
   </TabItem>
 </Tabs>
 
-Use `DcbReadOptions` (`fromBeginning`, `afterPosition`, `upToPosition`, `between`) to restrict the position range, and `queryWithPosition` (Kotlin `queryForListWithPosition`) when you also need each event's global position. Call `domainEventQueries()` to drop back to the regular stream [Query DSL](/docs/layer-1/querying-domain-events/).
+Use `DcbReadOptions` (`fromBeginning`, `afterPosition`, `upToPosition`, `between`) to restrict the position range, and `queryWithPosition` (Kotlin `queryForListWithPosition`) when you also need each event's global position. Call `domainEventQueries()` to drop back to the regular stream Query DSL.

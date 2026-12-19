@@ -9,7 +9,7 @@ addedIn: "0.31.0"
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-A read model is the read side's counterpart to a decider. A [decider](/docs/overview/deciders/) applies events to state and decides new events. A projection applies events to state that you read. Occurrent already gives you a [`View`](/docs/layer-1/views/) for the pure fold, but a `View` on its own doesn't know which events feed it, which view instance an event updates, or where its state is stored. The projection DSL couples those together, so a feature describes its read model right next to its fold, the same way [`DcbDecider`](/docs/layer-1/dcb-with-domain-events/#coupling-a-decider-to-a-boundary) couples a decider with its boundary and tags on the write side.
+A `Projection` is a [`View`](/docs/layer-1/views/) that also knows which events it handles, which view instance each event updates, and where its state is stored. A `View` on its own is only the pure fold. The projection DSL couples those together, so a feature describes its read model right next to its fold, the same way [`DcbDecider`](/docs/layer-1/dcb-with-domain-events/#coupling-a-decider-to-a-boundary) couples a decider with its boundary and tags on the write side.
 
 A `Projection<S, E, ID>` is a `View` plus either an `id` function (which view instance an event updates) or, for a single-instance read model, no `id` at all (see [Single-instance projections](/docs/layer-1/projections/#single-instance-projections) below), plus the event types the fold handles. You build one with a type-safe handler builder, registering a fold per event type:
 
@@ -36,9 +36,9 @@ A `Projection<S, E, ID>` is a `View` plus either an `id` function (which view in
   </TabItem>
 </Tabs>
 
-The builder both assembles the `View` and records the event types you registered handlers for, so the subscription that feeds the projection is filtered to those events. There's no separate list of subscribed types to keep in sync with the fold. [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/) describes how those types become the filter. The fold returns the state unchanged for any event type without a handler, so pointing a projection at a broader stream is safe for the fold itself.
+The builder both assembles the `View` and records the event types you registered handlers for, so the subscription that feeds the projection is filtered to those events. [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/) describes how those types become the filter. The fold returns the state unchanged for any event type without a handler, so pointing a projection at a broader stream is safe for the fold itself.
 
-That safety has a limit though. Every event the filter admits is still converted to a domain event before the fold ever sees it, and one the converter can't turn into your event type fails that delivery instead of being ignored. A subscription that keeps redelivering a failing event holds up everything queued behind it, so a broader stream is only safe while it stays inside what the converter can convert.
+Every event the filter admits is still converted to a domain event before the fold sees it, and an event the converter can't convert fails the delivery instead of being ignored. A subscription that keeps redelivering a failing event blocks every later event until it's fixed, so a broader stream is only safe while it stays inside what the converter can convert.
 
 When you need to select on more than the event type, for example a subject, a source, or a time range, set an explicit `filter(...)` on the builder.
 
@@ -48,9 +48,9 @@ The single-instance builders below have the same no-argument form, `singletonBui
 
 ## Single-instance projections
 
-Whether a projection needs an `id` comes down to how many views it maintains. A leaderboard built from every player's events is one view over the whole stream, so it is single-instance and needs no `id`. A per-player profile is one view per player, keyed by player id, so it needs an `id` to pick out which profile each event updates. Rule of thumb: a single view over all events is single-instance and takes no `id`, one view per subject is keyed and takes an `id`.
+Whether a projection needs an `id` comes down to how many views it maintains. A leaderboard built from every player's events is one view over the whole stream, so it is single-instance and needs no `id`. A per-player profile is one view per player, keyed by player id, so it needs an `id` to pick out which profile each event updates.
 
-A single-instance projection updates one slot rather than one per key, so it has no per-event key to derive and no `id` function to write. Build it with `singletonBuilder(...)` instead of `builder(...)` in Java, or use the top-level `singletonProjection` in Kotlin. Contrast with the keyed `enrolledStudents` above, one instance per `courseId`:
+Build a single-instance projection with `singletonBuilder(...)` instead of `builder(...)` in Java, or use the top-level `singletonProjection` in Kotlin. Contrast with the keyed `enrolledStudents` above, one instance per `courseId`:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -73,7 +73,7 @@ A single-instance projection updates one slot rather than one per key, so it has
   </TabItem>
 </Tabs>
 
-The framework keys the single stored slot by the projection's own runtime identity, the subscription id passed to `project(...)`, or the `@Projection` id, so on a document store the state's `@Id` must equal that identity, the same constraint as the keyed case. The DCB counterpart, `dcbSingletonProjection`, pairs the same singleton fold with a DCB read boundary. See the `registered-account-count` example under [the `@Projection` annotation](/docs/spring-boot/projection-annotation/).
+Occurrent stores the single instance under the projection's id, which is the subscription id passed to `project(...)` or the `@Projection` id. On a document store the state's `@Id` must equal that id, the same constraint as the keyed case. The DCB counterpart, `dcbSingletonProjection`, pairs the same singleton fold with a DCB read boundary. See the `registered-account-count` example under [the `@Projection` annotation](/docs/spring-boot/projection-annotation/).
 
 ## Maintaining a stored read model
 
@@ -96,7 +96,7 @@ Hand the projection to a subscription runner and it does both halves of the work
   </TabItem>
 </Tabs>
 
-The runner comes in the same three flavours as the [subscription DSL](/docs/layer-1/subscribing-to-domain-events/), so `project` is not tied to stream events. `ProjectionRunner.stream(...)` and the Kotlin `streamSubscriptions { }` above stay scoped to stream events, excluding anything a DCB append wrote. `ProjectionRunner.agnostic(...)` and `subscriptions { }` are capability-neutral: on a store that has both capabilities they feed the projection stream-written and DCB-appended events together, selected by the projection's own event types alone. Use the neutral pair when the read model just wants the events, whichever write model produced them, and the stream pair when it must stay on stream events.
+The runner comes in the same three flavors as the [subscription DSL](/docs/layer-1/subscribing-to-domain-events/), so `project` is not tied to stream events. `ProjectionRunner.stream(...)` and `ProjectionRunner.agnostic(...)` match `streamSubscriptions` and `subscriptions` on that DSL, which also describes which events each one delivers. The examples above use the stream flavor.
 
 DCB has its own pair rather than an option on these, because a `DcbProjection` is scoped by tags rather than by event type. `DcbProjectionRunner` and the Kotlin `dcbSubscriptions { }` take a `DcbProjection` and subscribe to its `DcbCriteria`, covered under [DCB projections](/docs/layer-1/projections/#dcb-projections).
 
@@ -129,13 +129,15 @@ A fold and the `id` function can also see the event's metadata, its stream id an
   </TabItem>
 </Tabs>
 
-Every event-only `on(...)` and `id(...)` keeps working unchanged, plain code never has to opt in to metadata. A `DcbProjection` gets the same fold and `id` overloads, and `DcbProjectionRunner` builds the metadata from the delivered event the same way the stream runner does, so a DCB fold can also read the position, or wrap the metadata with `DcbEventMetadata.from(metadata)` for the event's tags.
+The event-only `on(...)` and `id(...)` overloads don't need metadata. A `DcbProjection` gets the same fold and `id` overloads, and `DcbProjectionRunner` builds the metadata from the delivered event the same way the stream runner does, so a DCB fold can also read the position, or wrap the metadata with `DcbEventMetadata.from(metadata)` for the event's tags.
 
-The [on-demand](/docs/layer-1/projections/#reading-on-demand) query path has no originating CloudEvent, so it applies events with `EventMetadata.empty()`: reading the stream id or version throws, and `getPosition()` (`.position` in Kotlin) is `null`. That path genuinely has no metadata to give. A live domain-event feed is different: the application can supply real metadata itself with `acceptAndWait(metadata, event)` on `DomainEventFeed` and `CatchupProjectionFeed` (see [Feeding domain events instead of CloudEvents](/docs/layer-0/push-subscription/#feeding-domain-events-instead-of-cloudevents)). A projection keyed by metadata is therefore no longer limited to a subscription runner, only the on-demand query still has no metadata to key on.
+The [on-demand](/docs/layer-1/projections/#reading-on-demand) query path has no originating CloudEvent, so it applies events with `EventMetadata.empty()`. Reading the stream id or version throws, and `getPosition()` (`.position` in Kotlin) is `null`. A projection keyed by metadata therefore can't be read on demand.
+
+`DomainEventFeed` and `CatchupProjectionFeed` take real metadata, which the application supplies with `acceptAndWait(metadata, event)` (see [Feeding domain events instead of CloudEvents](/docs/layer-0/push-subscription/#feeding-domain-events-instead-of-cloudevents)). A projection keyed by metadata works with them, not only with a subscription runner.
 
 ## DCB projections
 
-On a DCB store, a projection can read only the events that carry certain tags, instead of every event of a type. A `DcbProjection` is a `Projection` together with a `DcbCriteria`, which says which tags to read.
+On a DCB store, a projection can read only the events that have certain tags, instead of every event of a type. A `DcbProjection` is a `Projection` together with a `DcbCriteria`, which says which tags to read.
 
 Take the question "is this username already claimed?". The projection below reads only the events tagged with that one username, so its whole state is a single true or false. That's why it's a singleton projection, with no `id` function:
 
@@ -199,13 +201,15 @@ Every call reads the events again. For an answer that many requests ask for, or 
 
 The same projection works both ways. Subscribe it to keep a stored read model up to date, or run it on demand. The plain, non-DCB `DomainEventQueries` has the same `project` method.
 
-In Java, the on-demand fold is also a static entry point, `Projections.project(projection, queries)`, the counterpart to the Kotlin `project` extension above:
+In Java, the on-demand read is also a static method, `Projections.project(projection, queries)`, the counterpart to the Kotlin `project` extension above:
 
 ```java
 int total = Projections.project(totalEnrolledStudents, domainEventQueries);
 ```
 
-It's only valid for a single-instance (singleton) projection, since combining every instance of a keyed projection into one blended state on demand would be nonsense. Use `Projections.project(projection, queries, instanceId)` to scope a keyed projection to one instance instead. `Projections.project(dcbProjection, dcbQueries)` is the DCB counterpart to both. A DCB projection's criteria already scopes the read to one instance, so there's no keyed/singleton distinction to make.
+It works only for a single-instance (singleton) projection, because a keyed projection has one state per instance. For a keyed projection, pass the instance id: `Projections.project(projection, queries, instanceId)`.
+
+`Projections.project(dcbProjection, dcbQueries)` is the DCB counterpart. A DCB projection's criteria already limit the read to one instance, so there's no keyed/singleton distinction to make.
 
 ## Read-your-writes
 
@@ -249,7 +253,7 @@ Add a `transactionExecutor(...)` to the builder to update the read model in the 
 
 ## Catching up, then resuming
 
-`ProjectionRunner.project(...)` takes a `StartAt` directly, so a caller wiring its own catch-up-capable subscription model, for example a `CatchupSubscriptionModel`, replays the history once and resumes from the stored checkpoint after that, by computing the start position itself:
+`ProjectionRunner.project(...)` takes a `StartAt`. With a catch-up subscription model such as `CatchupSubscriptionModel`, compute it with `ResumeStartPositions.replayThenResume(...)` to replay the history once and then resume from the checkpoint:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -291,10 +295,10 @@ The DCB side is the same. `DcbProjectionRunner` and the Kotlin `dcbSubscriptions
   </TabItem>
 </Tabs>
 
-`ResumeStartPositions.replayThenResume(...)` (package `org.occurrent.subscription.api.blocking`, with the `replayThenResumeDcb(...)` counterpart returning a `DcbStartAt`) checks `checkpointStorage` for an existing checkpoint. It replays from the given position only when there isn't one yet, then resumes from the stored checkpoint on every later run. These helpers expose the check as plain functions.
+`ResumeStartPositions.replayThenResume(...)` (package `org.occurrent.subscription.api.blocking`, with the `replayThenResumeDcb(...)` counterpart returning a `DcbStartAt`) checks `checkpointStorage` for an existing checkpoint. It replays from the given position only when there isn't one yet, then resumes from the stored checkpoint on every later run.
 
 Whether `DcbProjectionRunner` catches up from history and resumes durably, or only sees live events, depends entirely on the subscription model you hand it. Given a plain live DCB model with no catch-up support it is live-only, the same as pulling a query on demand. Given a catch-up-capable model like `DcbCatchupSubscriptionModel` it catches up and resumes durably across restarts, exactly like the stream `ProjectionRunner`.
 
 ## Reactor
 
-Everything above has a reactor counterpart in `org.occurrent.dsl.projection.reactor` with the same shape. The push callbacks return `Mono<Void>`, the on-demand `project` returns `Mono<S>`, and you supply either a reactive update function for a reactive store or a blocking view store that the runner bridges onto a bounded-elastic scheduler.
+Everything above has a reactor counterpart in `org.occurrent.dsl.projection.reactor` with the same API. The push callbacks return `Mono<Void>`, the on-demand `project` returns `Mono<S>`, and you supply either a reactive update function for a reactive store or a blocking view store, which the runner calls on Reactor's `boundedElastic` thread pool so it doesn't block the event loop.
