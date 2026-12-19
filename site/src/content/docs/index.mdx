@@ -161,7 +161,7 @@ Occurrent is built in [layers](/docs/overview/layers/). Each one is built from t
     Write projections and events in the same MongoDB transaction, with Spring's `@Transactional`.
   </Card>
   <Card title="Interoperable" icon="external">
-    Events are stored as [CloudEvents](https://cloudevents.io/), a [CNCF](https://www.cncf.io/) specification, so any tool that reads CloudEvents can read your stored events without Occurrent. You can create your own database indexes and run queries straight against the events collection, with no read model to lag behind.
+    Events are stored as [CloudEvents](https://cloudevents.io/), a [CNCF](https://www.cncf.io/) specification, so you can create your own database indexes and query the events collection directly.
   </Card>
 </CardGrid>
 

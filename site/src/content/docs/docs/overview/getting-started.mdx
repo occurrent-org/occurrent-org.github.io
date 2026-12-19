@@ -26,7 +26,7 @@ You need seven modules:
 * `occurrent-application-service-blocking` has the `ApplicationService` that writes events.
 * `occurrent-subscription-mongodb-native-blocking` reads MongoDB change streams.
 * `occurrent-subscription-mongodb-native-blocking-checkpoint-storage` stores how far each subscription has come.
-* `occurrent-subscription-durable-blocking` combines the two modules above, so a subscription continues where it left off.
+* `occurrent-subscription-durable-blocking` wraps the two modules above, so a subscription continues where it left off. You still need both of them as dependencies.
 * `occurrent-subscription-dsl-blocking` lets you subscribe to your domain events.
 
 <Tabs syncKey="build-tool">
@@ -91,6 +91,7 @@ Subscriptions read MongoDB change streams, so MongoDB has to run as a replica se
 
 ```bash
 docker run -d --name mongo -p 27017:27017 mongo:8 --replSet rs0
+until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1})' >/dev/null 2>&1; do sleep 1; done
 docker exec mongo mongosh --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "localhost:27017" }] })'
 ```
 
@@ -282,7 +283,7 @@ Create a `GenericApplicationService` and call your domain functions through it. 
 
 Each game is its own stream, with the game id as stream id.
 
-Run the code from steps 4 to 7, in that order. After a moment the subscription prints this:
+Put the code from steps 4 to 7 in one `main` method, in that order, and run it. After a moment the subscription prints this:
 
 ```text
 Someone guessed eventsourcing

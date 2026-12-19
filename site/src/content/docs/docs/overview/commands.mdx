@@ -155,9 +155,9 @@ Now that we have our `WordGuessingGame` implementation and a command we can disp
 
 I think this is not too bad from a typical Java perspective. But it has two things I would improve:
 
-1. The `WordGuessingGame` mixes data, state, behavior, command and event routing and event publishing in one class. It also uses framework specific annotations, classes and inheritance inside your domain model, which you want to avoid. For small examples like this it doesn't matter, but in my experience it does in a large system with complex logic.
+1. The `WordGuessingGame` [complects](https://www.infoq.com/presentations/Simple-Made-Easy/) several things that could be modelled separately. It mixes data, state, behavior, command and event routing and event publishing in one class. It also uses framework specific annotations, classes and inheritance inside your domain model, which you want to avoid. For small examples like this it doesn't matter, but in my experience it does in a large system with complex logic.
 
-   If you keep state and behavior separate, each behavior can be a function that always returns the same events for the same input. That makes it easier to test and to compose. It also lets you treat the state as a [value](https://www.infoq.com/presentations/Value-Values/).
+   If you keep state and behavior separate, each behavior can be a function that always returns the same events for the same input (this is called referential transparency). That makes it easier to test and to compose. It also lets you treat the state as a [value](https://www.infoq.com/presentations/Value-Values/).
 2. Commands are defined as explicit data structures with framework-specific annotations, which they don't have to be. That is fine if you need to serialize the command, to send it to another location or to schedule it for the future. But I prefer not to couple my commands to infrastructure. It is a trade-off, and in Occurrent you can choose any approach. Commands and functions can be completely free of framework, library and infrastructure concerns.
 
 ## Commands in Occurrent
