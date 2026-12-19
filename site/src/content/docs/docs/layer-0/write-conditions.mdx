@@ -8,9 +8,11 @@ layer: "0"
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-A "write condition" can be used to specify conditional writes to the event store. Typically, the purpose of this would be to achieve [optimistic concurrency control](https://en.wikipedia.org/wiki/Optimistic_concurrency_control) (optimistic locking) of an event stream.
+A write condition makes a write succeed only when the stream is in the state you expect, usually still at the version you read. This is [optimistic concurrency control](https://en.wikipedia.org/wiki/Optimistic_concurrency_control) (optimistic locking) of an event stream.
 
-For example, imagine you have an `Account` to which you can deposit and withdraw money. A business rule says that it's not allowed to have a negative balance on an account. Now imagine an account that is shared between two persons and contains 20 EUR. Person "A" wants to withdraw 15 EUR and person "B" wants to withdraw 10 EUR. If they try to do this, an error message should be presented to one of them since the account balance would be negative. But what happens if both persons try to withdraw the money at the same time? Let's have a look:
+For example, imagine you have an `Account` to which you can deposit and withdraw money. A business rule says that an account can't have a negative balance. Now imagine an account that is shared between two persons and contains 20 EUR. Person "A" wants to withdraw 15 EUR and person "B" wants to withdraw 10 EUR. One of them should get an error, since the balance would be negative.
+
+If both withdraw at the same time and the writes have no write condition, both writes succeed, as the example below shows:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -71,7 +73,7 @@ For example, imagine you have an `Account` to which you can deposit and withdraw
 Note that typically the domain model, Account in this example, would not return CloudEvents but rather a list of a custom data structure, domain events, that would then be _converted_ to CloudEvents. This is not shown in the example above for brevity, look at the [command](/docs/overview/commands/) section for a more real-life example.
 :::
 
-To avoid the problem above we want to make use of conditional writes. Let's see how:
+To avoid this, pass the version you read as a write condition:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -88,7 +90,7 @@ To avoid the problem above we want to make use of conditional writes. Let's see 
     eventStore.write("account1", currentVersion, events);
 
     // Now in a different thread let's imagine Person B at _time 1_
-    EventStream<CloudEvent> eventStream = eventStore.read("account1"); // A
+    EventStream<CloudEvent> eventStream = eventStore.read("account1"); // B
     long currentVersion = eventStream.version();
 
     // Again we want to withdraw money, and the system will think this is OK,
@@ -119,7 +121,7 @@ To avoid the problem above we want to make use of conditional writes. Let's see 
     eventStore.write("account1", currentVersion, events)
 
     // Now in a different thread let's imagine Person B at _time 1_
-    val eventStream = eventStore.read("account1"); // A
+    val eventStream = eventStore.read("account1"); // B
     val currentVersion = eventStream.version()
 
     // Again we want to withdraw money, and the system will think this is OK,
@@ -137,7 +139,9 @@ To avoid the problem above we want to make use of conditional writes. Let's see 
   </TabItem>
 </Tabs>
 
-What you've seen above is a simple, but widely used, form of write condition. Actually, doing `eventStore.write("streamId", version, events)` is just a shortcut for:
+When the version no longer matches, `write` throws `WriteConditionNotFulfilledException`. Read the stream again and retry the whole operation.
+
+`eventStore.write("streamId", version, events)` is shorthand for:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -157,7 +161,7 @@ What you've seen above is a simple, but widely used, form of write condition. Ac
 WriteCondition can be imported from "org.occurrent.eventstore.api.WriteCondition".
 :::
 
-But you can compose a more advanced write condition using a `Condition`:
+You can compose a more advanced write condition using a `Condition`:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -173,4 +177,4 @@ But you can compose a more advanced write condition using a `Condition`:
   </TabItem>
 </Tabs>
 
-where `lt`, `ne` and `and` is statically imported from `org.occurrent.condition.Condition`.
+`lt`, `ne` and `and` are statically imported from `org.occurrent.condition.Condition`.

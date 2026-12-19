@@ -8,11 +8,11 @@ layer: "0"
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-`org.occurrent.eventstore.api.StreamReadFilter` is an EventStore read capability for cases where a command or use case only depends on a subset of the events in a stream. It is useful when you want to avoid reading and deserializing events that are irrelevant for a specific decision.
+`org.occurrent.eventstore.api.StreamReadFilter` is an EventStore read capability for cases where a command or use case depends only on a subset of the events in a stream. It is useful when you want to avoid reading and deserializing events that are irrelevant for a specific decision.
 
-Filtering is a read optimization, not a correctness feature. Do not filter away events that are needed to enforce invariants, rebuild state correctly, or make valid domain decisions.
+A filtered read returns only the matching events, so don't filter away events you need to enforce invariants, rebuild state or make a decision.
 
-`StreamReadFilter` is intentionally scoped to stream reads and validates reserved stream fields such as `streamid` and `streamversion`.
+`StreamReadFilter` applies to stream reads. A filter on the `streamid` or `streamversion` attribute or extension throws `IllegalArgumentException`.
 
 Filtered stream reads are exposed via optional capability interfaces:
 
@@ -26,7 +26,7 @@ The following event stores support filtered stream reads:
 * `SpringMongoEventStore`
 * `ReactorMongoEventStore`
 
-A blocking example:
+A blocking example that filters on `type`:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -75,3 +75,15 @@ A reactor example:
     ```
   </TabItem>
 </Tabs>
+
+`StreamReadFilter` has these factory methods:
+
+| Method | Filters on |
+| :- | :- |
+| `id`, `type`, `subject`, `time`, `source` | The CloudEvent attribute of that name. |
+| `dataSchema`, `dataContentType`, `specVersion` | The CloudEvent attribute of that name. |
+| `attribute(name, condition)` | A CloudEvent attribute by name. |
+| `extension(name, condition)` | An extension attribute by name. |
+| `data(path, condition)` | A field inside the `data` payload. |
+
+Combine filters with `and(...)` and `or(...)`.

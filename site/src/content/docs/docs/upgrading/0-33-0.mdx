@@ -29,4 +29,12 @@ A few behavior changes affect already-running code, with no compiler error to po
 * `ManualStartSubscriptionModel` and `ReactorDurableSubscriptionModel` record a subscription's first-run start position with a single conditional write. Two nodes registering the same subscription for the first time can no longer both write, with the later one silently winning.
 * The deprecated `join`'s reaction reads the same events a condition branch's reaction reads, instead of everything the instance has kept.
 
+## Rolling upgrade from 0.32.0
+
+A rolling upgrade of a cluster that already runs competing consumers needs care. A node still on 0.32.0 releases its lease by deleting the lease document, so the next node to take the lease starts at version 0 again. A 0.33.0 node's checkpoint write then offers `notOlderThan(0)` against a checkpoint already saved with a higher version, and the write is refused.
+
+The refusal repeats once for each version number the stored checkpoint is ahead. Each repeat takes one lease period and reruns whatever the handler did before the refusal. It continues until every node runs 0.33.0, and from then on the version keeps climbing instead of resetting.
+
+If a subscription keeps cycling and you want it to stop sooner, `CheckpointStorage.delete(subscriptionId)` clears the checkpoint and its stored version together, at the cost of replaying everything since.
+
 See the [upgrade guide](https://github.com/johanhaleby/occurrent/blob/main/doc/migration/upgrading-to-0.33.0.md) for the full details and the steps the recipe cannot make for you.

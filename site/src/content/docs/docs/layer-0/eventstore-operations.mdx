@@ -8,7 +8,16 @@ layer: "0"
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-Occurrent event store implementations may optionally also implement the `EventStoreOperations` interface. It provides means to delete a specific event, or an entire event stream. For example:
+An event store implementation can also implement the `EventStoreOperations` interface. It has these operations:
+
+| Method | What it does |
+| --- | --- |
+| `deleteEventStream` | Deletes an entire event stream. |
+| `deleteEvent` | Deletes one event, identified by its CloudEvent id and source. |
+| `delete` | Deletes all events that match a filter. |
+| `updateEvent` | Replaces one event with the result of a function you pass. |
+
+The example below uses the three delete operations. It statically imports `streamId` and `streamVersion` from `org.occurrent.filter.Filter` and `lte` from `org.occurrent.condition.Condition`:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -34,11 +43,11 @@ Occurrent event store implementations may optionally also implement the `EventSt
   </TabItem>
 </Tabs>
 
-These are probably operations that you want to use sparingly. Typically, you never want to remove any events, but there are some cases, such as GDPR or other regulations, that requires the deletion of an event or an entire event stream. You should be aware that there are other ways to solve this though. One way would be to encrypt personal data and throw away the key when the user no longer uses the service. Another would be to store personal data outside the event store.
+Use these operations sparingly. You normally never want to remove events, but regulations such as GDPR can require you to delete an event or an entire event stream. Another reason is that you implement "closing the books" or [snapshots](/docs/layer-1/snapshots/) and don’t need the old events anymore.
 
-Another reason for deleting events is if you're implementing something like "closing the books" or certain types of snapshots, and don’t need the old events anymore.
+There are other ways to meet a deletion requirement. You can encrypt personal data and throw away the key when the user no longer uses the service, or you can store personal data outside the event store.
 
-Another feature provided by `EventStoreOperations` is the ability to update an event. Again, this is not something you normally want to do, but it can be useful for certain strategies of GDPR compliance. For example maybe you want to remove or update personal data in an event when a users unregisters from your service. Here's an example:
+`updateEvent` is also something you normally don't want to do, but it can be useful for certain GDPR strategies. For example, you might remove personal data from an event when a user unregisters from your service:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">

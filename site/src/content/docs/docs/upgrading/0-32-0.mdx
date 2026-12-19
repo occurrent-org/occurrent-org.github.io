@@ -10,6 +10,7 @@ The `org.occurrent.UpgradeToOccurrent_0_32` recipe rewrites the renames below fo
 A few behavior changes affect already-running code, with no compiler error to point at them:
 
 * Starting a subscription model that is already started is accepted everywhere. `CompetingConsumerSubscriptionModel` used to throw.
+* Pausing a subscription id that a `CompetingConsumerSubscriptionModel` never had throws `UnknownSubscriptionException`. It used to do nothing.
 * A catch-up failure during replay on the blocking push model is reported by the handle that started the subscription, not by `subscribe(...)`.
 * A synchronous subscription keeps handling an event even when another subscription's handler throws on the same dispatch. Before, the first exception ended delivery for every subscription.
 * A push subscription model or `DomainEventFeed` refuses a second projection or saga registered against it, because sharing one broker acknowledgement between two consumers let one failing consumer hold up the other.

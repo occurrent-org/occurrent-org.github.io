@@ -9,7 +9,7 @@ layer: "0"
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-Since Occurrent builds on-top of existing databases it's ok, given that you know what you're doing\*, to use the strengths of these databases. One such strength is that databases typically have good querying support. Occurrent exposes this with the `EventStoreQueries` interface that an EventStore implementation may implement to expose querying capabilities. For example:
+An event store that implements `EventStoreQueries` lets you query events across streams with the database's own query support. To get started with an event store, see [Choosing an event store](/docs/stores/choosing-an-event-store/). For example:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -30,12 +30,12 @@ Since Occurrent builds on-top of existing databases it's ok, given that you know
 </Tabs>
 
 :::note
-\*There's a trade-off when it's appropriate to query the database vs creating materialized views/projections and you should most likely create indexes to allow for fast queries.
+Queries run directly against the event collection, so add indexes for the fields you query. For read models that you query often, prefer a projection.
 :::
 
 The `subject` and `time` methods are statically imported from `org.occurrent.filter.Filter` and `gte` is statically imported from `org.occurrent.condition.Condition`.
 
-`EventStoreQueries` is not bound to a particular stream, rather you can query _any_ stream (or multiple streams at the same time). It also provides the ability to get an "all" stream:
+`EventStoreQueries` is not bound to a particular stream. You can query any stream, or several streams at the same time. It also provides an "all" stream:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -53,7 +53,7 @@ The `subject` and `time` methods are statically imported from `org.occurrent.fil
   </TabItem>
 </Tabs>
 
-The `EventStoreQueries` interface also supports skip and limit capabilities which allows for pagination:
+`EventStoreQueries` also supports skip and limit, which lets you paginate:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -71,11 +71,9 @@ The `EventStoreQueries` interface also supports skip and limit capabilities whic
   </TabItem>
 </Tabs>
 
-To get started with an event store refer to [Choosing An EventStore](/docs/stores/choosing-an-event-store/).
+## Filtering on payload data<HeadingBadge text="Added in 0.32.0" />
 
-## Filtering on Payload Data<HeadingBadge text="Added in 0.32.0" />
-
-`Filter.data(name, condition)` filters on a field inside an event's `data` payload. It's statically imported from `org.occurrent.filter.Filter`, next to `subject`, `type` and `time`, and resolves to `filter("data." + name, condition)`, so it composes with `.and()` and `.or()` like any other `Filter`. It works the same way whether you're querying an `EventStore` or filtering a subscription:
+`Filter.data(name, condition)` filters on a field inside an event's `data` payload. It works the same way whether you're querying an `EventStore` or filtering a subscription, and you can combine it with `.and()` and `.or()` like any other `Filter`:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -95,15 +93,23 @@ To get started with an event store refer to [Choosing An EventStore](/docs/store
   </TabItem>
 </Tabs>
 
+`data` is statically imported from `org.occurrent.filter.Filter`, next to `subject`, `type` and `time`.
+
 The path is a dotted path, the same one MongoDB resolves, and nothing more. There are no wildcards and no array-index predicates, because MongoDB can't answer those either. `Filter.data("person.city", eq("Malmo"))` reaches into a nested object, and a field holding an array matches when any element satisfies the condition, so `Filter.data("tags", eq("red"))` matches a payload holding `{"tags": ["red", "blue"]}`.
 
-A payload value keeps its type. `Filter.data("amount", eq("42"))` does not match a stored `42`, because MongoDB doesn't either. Anything the path can't resolve, an absent field, a path that continues past a value with no fields of its own, or a payload whose root isn't a JSON object, just doesn't match. None of that throws, because a single malformed event must not break a query or a subscription over the whole store.
+A payload value keeps its type. `Filter.data("amount", eq("42"))` does not match a stored `42`, because MongoDB doesn't either. A comparison between different types, such as a number against a string, matches nothing and doesn't throw.
 
-Two numbers compare by value regardless of their Java type, on every operator `Filter` exposes, not only the range ones. `Filter.data("amount", eq(42))` matches a stored value that Jackson decoded as a `Long`, the same way `gt`, `lt`, `ne` and `in` already did. A comparison between genuinely different types, a number against a string say, matches nothing rather than failing, which is what MongoDB does. This applies to numeric CloudEvent attributes and extensions too, not only to `data` payload fields.
+A condition on a path the payload can't resolve doesn't match, and it doesn't throw, so one malformed event can't break a query or a subscription over the whole store. A path can't be resolved when:
+
+* the field is absent,
+* the path continues past a value that has no fields of its own, or
+* the payload's root isn't a JSON object.
+
+Numbers compare by value regardless of their Java type, for numeric CloudEvent attributes and extensions as well as `data` fields. `eq`, `ne`, `gt`, `lt` and `in` all compare this way, so `Filter.data("amount", eq(42))` matches a stored `Long` 42.
 
 ## Plugging in a `DataFieldReader`
 
-On MongoDB, a `data.` condition resolves server-side, so there's nothing further to configure. Everywhere else, a store or subscription model that matches a payload in its own process needs to parse it first, and Occurrent has no opinion on which JSON library you use for that. Instead it asks for an `org.occurrent.filtermatching.DataFieldReader`:
+On MongoDB, a `data.` condition resolves server-side, so there's nothing further to configure. Everywhere else, a store or subscription model that matches a payload in its own process needs to parse it first, and Occurrent doesn't choose a JSON library for you. Instead it takes an `org.occurrent.filtermatching.DataFieldReader`:
 
 ```java
 public interface DataFieldReader {
@@ -113,7 +119,7 @@ public interface DataFieldReader {
 }
 ```
 
-Without one, `Filter.data(...)` refuses rather than silently matching nothing, and the refusal names the artifact to add. Occurrent ships a Jackson-backed implementation, `JacksonDataFieldReader`, in `occurrent-common-inmemory-filter-matching-jackson`:
+Without a reader, a `Filter.data(...)` condition throws `UnsupportedOperationException` instead of silently matching nothing. Occurrent ships a Jackson-backed implementation, `JacksonDataFieldReader`, in `occurrent-common-inmemory-filter-matching-jackson`:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -135,22 +141,20 @@ Without one, `Filter.data(...)` refuses rather than silently matching nothing, a
 
 Which components need a reader, and which don't, comes down to whether they match a payload themselves or trust something else to have already matched it:
 
-* **`InMemoryEventStore` and `InMemorySubscriptionModel`** match entirely in memory, so both need a reader to answer a `data` filter at all. Without one, they refuse exactly as they did before this feature existed.
+* **`InMemoryEventStore` and `InMemorySubscriptionModel`** match entirely in memory, so both need a reader to answer a `data` filter at all. Without one, they throw `UnsupportedOperationException` for a `data` filter.
 * **Synchronous and push subscriptions** (`SynchronousSubscriptionModel`, `PushSubscriptionModel`) also match entirely in memory, regardless of which store or broker feeds them, so both take a `DataFieldReader` as a constructor argument the same way `InMemorySubscriptionModel` does.
-* **A catch-up subscription model needs nothing.** It wraps a store that already applied the filter server-side to deliver the event in the first place, and on the live tail it only re-checks attributes and extensions, trusting the store for a payload condition. If you're writing your own subscription model wrapper and want the same trust, `FilterMatcher.matcherIgnoringPayloadConditions(filter)` builds that predicate for you.
-
-If you write a subscription model of your own, a catch-up wrapper assumes the model it wraps already applied a payload condition. If your model ignores one instead, the catch-up wrapper now over-delivers rather than throwing, since it has no store of its own to ask.
+* **A catch-up subscription model needs nothing.** It wraps a store that applied the filter on the server, and once it has caught up and receives live events it re-checks only attributes and extensions. If the wrapped model ignores a payload condition, the catch-up model delivers events that don't match it. If you write your own wrapper that works the same way, `FilterMatcher.matcherIgnoringPayloadConditions(filter)` builds that predicate.
 
 ### Writing your own reader
 
 You only need one if Jackson is not on your classpath. The rules a reader must follow, so its answers match what MongoDB would say:
 
 * The path is a dotted path without the leading `data.`, the same one MongoDB resolves. `Filter.data("person.city", ..)` arrives as `person.city`.
-* Return the value as a plain Java value. A `String`, a `Number`, a `Boolean`, or a `List` when the field holds an array. Never as text. A payload holding `{"amount": 42}` answers with a number, because `Filter.data("amount", eq("42"))` does not match on MongoDB and must not match here either.
+* Return the value as a plain Java value, which is a `String`, a `Number`, a `Boolean`, or a `List` when the field holds an array, never as text. A payload holding `{"amount": 42}` answers with a number, because `Filter.data("amount", eq("42"))` does not match on MongoDB and must not match here either.
 * Return the whole `List` for an array rather than deciding the match yourself. The matcher asks whether any element satisfies the condition, the way MongoDB does, and it needs the elements to do that.
-* Return `Optional.empty()` when the path reaches nothing. An absent field, a payload that is not a JSON object, or a path that continues past a value with no fields.
+* Return `Optional.empty()` when the path reaches nothing, as in the three cases above.
 
-A minimal reader for events whose payload is already a `Map`, the shape a test often builds, shows the whole contract:
+The reader below handles payloads that are already a `Map`, as tests often build them:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -190,7 +194,9 @@ A minimal reader for events whose payload is already a `Map`, the shape a test o
   </TabItem>
 </Tabs>
 
-The shipped Jackson reader already resolves `Map` payloads without parsing, so in practice this example earns its keep as a picture of the contract rather than as code you need. The interface also has `readAll(cloudEvent, paths)` for a filter with several `data` conditions. Its default loops over `read`, so ignore it until resolving every path in one pass over the payload is a measured win.
+The Jackson reader already handles `Map` payloads, so you don't need this class. It shows the contract.
+
+`readAll(cloudEvent, paths)` resolves several `data` paths at once. Its default calls `read` for each path, so override it only if reading all paths together is measurably faster for your payloads.
 
 :::tip[Using Spring Boot?]
 The starter contributes a `DataFieldReader` bean when the Jackson module is on the classpath. See [What the starter configures](/docs/spring-boot/what-the-starter-configures/#filtering-on-payload-data).
