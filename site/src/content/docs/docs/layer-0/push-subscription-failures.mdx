@@ -9,7 +9,7 @@ model: [blocking]
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-On the blocking stack, the feed fails for good when its catch-up fails. From then on:
+On the blocking stack, the feed refuses every event after its catch-up fails. From then on:
 
 * every later `acceptAndWait(...)` throws an `IllegalStateException`, including a call from the projection
 * an event a listener fed while the replay ran is refused the same way and isn't applied, unless the feed was already live before that catch-up started. Then the events it held back during the replay are applied first.
@@ -42,7 +42,7 @@ An event the projection fed itself is the only one that can be lost. Nothing sto
 
 A failed feed stays failed until you replace it with a new feed that has the same id. The new feed replays the history, since the failed one either never wrote a catch-up marker or deleted it.
 
-Restarting the application is the simplest way to do that, and the first thing to try. A restart only helps once the cause is gone, though. If the projection fails on an event because of a bug, the replay reaches the same event and fails the same way, so fix the bug first. If the feed logged that it couldn't delete its marker, delete the marker from the `CheckpointStorage` before you restart.
+Restart the application first. A restart only helps once the cause is gone, though. If the projection fails on an event because of a bug, the replay reaches the same event and fails the same way, so fix the bug first. If the feed logged that it couldn't delete its marker, delete the marker from the `CheckpointStorage` before you restart.
 
 To recover without a restart, create the new feed in code, for example by calling `CatchupProjectionFeed.create("order-status", ...)` again. On the blocking stack, `catchUp()` throws when the catch-up fails, so the code that starts the feed can also rebuild it:
 
@@ -105,13 +105,15 @@ A catch-up counts as running from the moment you call `CatchupProjectionFeed.cat
 
 On the blocking stack, call `catchUp()` and `goLive()` on a different thread from the listener's, since nothing else applies the events the feed holds. A thread that feeds an event and then calls one of them waits until another thread runs the catch-up, takes the feed live, calls `stopCatchUp()` or interrupts it.
 
-When a view calls `catchUp()`, `catchUp(id)` or `catchUpAll()` on its own feed while the feed is calling the view, the call doesn't wait for the replay. The replay can't start until the view's code returns, so the call returning, or its `Mono` completing, only means the catch-up was asked for. It may not run at all, for example after a `stopCatchUp()`, an interrupt, or another catch-up that failed in the meantime. The javadoc of `CatchupProjectionFeed.catchUp()` describes these cases in more detail.
+When a view calls `catchUp()`, `catchUp(id)` or `catchUpAll()` on its own feed while the feed is calling the view, the call doesn't wait for the replay. The replay can't start until the view's code returns, so the call returning, or its `Mono` completing, only means the catch-up was asked for.
+
+The catch-up may not run at all, for example after a `stopCatchUp()`, an interrupt, or another catch-up that failed in the meantime. The javadoc of `CatchupProjectionFeed.catchUp()` describes these cases in more detail.
 
 A view that hands that call to another thread and waits for it waits for a replay that can't start until the view returns, so it waits until its thread is interrupted.
 
 ## Skipping the catch-up with `goLive()`
 
-A new feed applies no event until you call `catchUp()` or `goLive()`. Until then it holds every event the listener feeds it. On the blocking stack each listener thread waits in its first `acceptAndWait(...)`, and the broker delivers that message again once one of the timeouts above runs out. On the reactor stack, events pile up until the buffer is full, and after that new ones are refused.
+A new feed applies no event until you call `catchUp()` or `goLive()`. Until then it holds every event the listener feeds it. On the blocking stack each listener thread waits in its first `acceptAndWait(...)`, and the broker delivers that message again once Kafka's `max.poll.interval.ms` or RabbitMQ's `consumer_timeout` runs out (see [when `acceptAndWait(...)` returns](/docs/layer-0/push-subscription/#when-acceptandwait-returns)). On the reactor stack, events pile up until the buffer is full, and after that new ones are refused.
 
 So the code that starts your application calls one of the two, once for each feed. Which one depends on where the feed's events are stored:
 
@@ -134,7 +136,7 @@ On the blocking stack, a catch-up that fails on an interrupted thread isn't reco
 
 ## Passing metadata with a live event
 
-A replayed event is always backed by the stored `CloudEvent`, so the catch-up always has full metadata to work with. A live event is not, so metadata on the live path is whatever the source supplies. Both `CatchupProjectionFeed` and `DomainEventFeed` accept it as a second argument, `feed.acceptAndWait(metadata, event)` beside the plain `feed.acceptAndWait(event)`, so call the two-argument form when the broker message carries the stream id, version or position, and the one-argument form when it does not. A projection keyed on metadata (such as the stream id) that is fed through the one-argument form now fails loud with an `IllegalStateException` instead of silently dropping the event.
+A replayed event is always backed by the stored `CloudEvent`, so the catch-up always has full metadata to work with. A live event is not, so metadata on the live path is whatever the source supplies. Both `CatchupProjectionFeed` and `DomainEventFeed` accept it as a second argument, `feed.acceptAndWait(metadata, event)` beside the plain `feed.acceptAndWait(event)`, so call the two-argument form when the broker message has the stream id, version or position, and the one-argument form when it does not.
 
 ## When the feed throws
 
@@ -144,11 +146,11 @@ A `DomainEventFeed` or `CatchupProjectionFeed` throws an exception in these thre
 * A projection keyed by metadata that is fed through the metadata-less `acceptAndWait(event)` on either feed throws an `IllegalStateException` rather than resolving to a null instance id and dropping the event. Feed it with `acceptAndWait(metadata, event)` instead.
 * `DomainEventFeed.acceptAndWait(..)` and `acceptOrDefer(..)` throw an `IllegalStateException` when no projection is registered on the feed. On the reactor stack the returned `Mono` fails with one. `catchUpAll()` refuses on a feed with no projection for the same reason.
 
-Refusing an event with no projection registered matters because a listener acknowledges the broker message once `acceptAndWait` returns. Acknowledging an event no projection received means the broker discards it for good. On the refusal your listener [hands the message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) instead, the same way as for `HOLD`, so the broker still has it once the projection is registered. Ask `feed.hasProjection()` if you would rather check than catch.
+A listener acknowledges the broker message once `acceptAndWait` returns, so a refused event stays on the broker until a projection is registered. On the refusal your listener [hands the message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker), as for a `DEFERRED` message. Ask `feed.hasProjection()` if you would rather check than catch.
 
-This matters most when the registration is deferred until you call `ManualStartPushSources.startAll()`, which is what Spring Boot's `occurrent.subscription.mode=manual` does. Refusing is what makes manual mode withhold events rather than lose them. The broker is the only thing holding a backlog, and it only holds one while nobody acknowledges.
+Registration is deferred in manual mode (`occurrent.subscription.mode=manual` in Spring Boot) until `ManualStartPushSources.startAll()` runs. Until then the broker is the only thing holding a backlog, and it only holds one while nobody acknowledges.
 
-`PushSubscriptionModel.accept(..)` returns normally instead, for the reason given under [Observing pushed events](/docs/layer-0/push-subscription/#observing-pushed-events). When you drive it from a broker, call `acceptOrDefer(CloudEvent)` instead. It returns `UNAVAILABLE` for an event that arrives before anything is registered, which is a `HOLD`, so [hand the message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) rather than acknowledge it. A [`PushObserver`](/docs/layer-0/push-subscription/#observing-pushed-events) is told the same outcome for each event the model is asked to deliver.
+`PushSubscriptionModel.accept(..)` returns normally instead, for the reason given under [Observing pushed events](/docs/layer-0/push-subscription/#observing-pushed-events). When you drive it from a broker, call `acceptOrDefer(CloudEvent)` instead. It returns `UNAVAILABLE` for an event that arrives before anything is registered, so [hand the message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) rather than acknowledge it. A [`PushObserver`](/docs/layer-0/push-subscription/#observing-pushed-events) is told the same outcome for each event the model is asked to deliver.
 
 ## Feeding a `CloudEvent` to the feed
 
@@ -164,7 +166,7 @@ The feed matches the event against the filter the projection was registered with
 | :- | :- | :- |
 | `FILTERED` | The event doesn't match the filter. | Acknowledge it, since redelivering it gets the same answer. |
 | `DELIVERED` | The event matches, and the projection has applied it. | Acknowledge it. |
-| `DEFERRED` | The event matches but arrives before the projection is live. That covers an event fed before `catchUpAll()` or `goLive(id)` is called, one fed while the replay is running, and one fed after `stopCatchUp()` interrupted the replay. | Don't acknowledge it. [Hand it back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker), as for `HOLD`, until it comes back `DELIVERED`. That's safe any number of times. |
+| `DEFERRED` | The event matches but arrives before the projection is live. That covers an event fed before `catchUpAll()` or `goLive(id)` is called, one fed while the replay is running, and one fed after `stopCatchUp()` interrupted the replay. | Don't acknowledge it. [Hand it back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) until it comes back `DELIVERED`. That's safe any number of times. |
 
 With no projection registered, `acceptOrDeferCloudEvent(..)` throws `IllegalStateException`, the same as `acceptAndWait(..)`.
 
@@ -183,10 +185,10 @@ Once the projection's catch-up has failed, every later `acceptOrDeferCloudEvent(
 
 `feed.isReadyForLiveDelivery()` is `false` both while the replay runs and after the catch-up has failed. `feed.refusesPermanently()` returns `true` only after the failure, so check it to tell the two apart.
 
-The same limits as the CloudEvent push apply, live-resume is the broker's job and delivery is at-least-once, so applying the same event twice must leave the read model unchanged. `startupMode = BACKGROUND` works here too, and a background replay reports its progress and any failure on the same `PushCatchupStatus` bean.
+[The same limits](/docs/layer-0/push-subscription/#replaying-the-event-store-before-going-live) as the CloudEvent push apply. Delivery is at-least-once, so applying the same event twice must leave the read model unchanged.
 
 If you are upgrading from 0.31.0 and shared one `PushSubscriptionModel` or `DomainEventFeed` between several projections, [upgrading to 0.32.0](https://github.com/johanhaleby/occurrent/blob/main/doc/migration/upgrading-to-0.32.0.md) shows the before and after.
 
 :::tip[Using Spring Boot?]
-The starter calls `catchUp(id)` or `goLive(id)` for you, and the feed is a bean. See [Fed by a push source](/docs/spring-boot/projection-annotation/#fed-by-a-push-source).
+The starter calls `catchUp(id)` or `goLive(id)` for you, and the feed is a bean. With `startupMode = BACKGROUND` a background replay reports its progress and any failure on the `PushCatchupStatus` bean. See [Fed by a push source](/docs/spring-boot/projection-annotation/#fed-by-a-push-source).
 :::
