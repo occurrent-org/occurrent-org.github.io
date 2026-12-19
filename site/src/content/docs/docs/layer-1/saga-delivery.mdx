@@ -69,7 +69,7 @@ A failing timer stays armed, so once its reaction stops failing a later poll fir
 
 Because commands are dispatched before the save and a lost compare-and-set retries the step, a single input can also re-dispatch its whole command list several times, up to the configured `maxCasAttempts`. A receiver can see the same command several times in a row, not just twice.
 
-For the full design rationale, including the case where an event is handled on one node at the same moment as a timeout fires on another, and the outbox that would make dispatch exactly-once, see [ADR 0063](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0063-saga-dsl.md). The complete, runnable [order-fulfillment example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/saga/order-fulfillment) wires up both DSLs through `SagaRunner`, with both styles of dispatcher.
+For the full design rationale, including the case where an event is handled on one node at the same moment as a timeout fires on another, and the outbox, not built, that would make dispatch exactly-once, see [ADR 0063](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0063-saga-dsl.md). The complete, runnable [order-fulfillment example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/saga/order-fulfillment) wires up both DSLs through `SagaRunner`, with both styles of dispatcher.
 
 ## Retained events in a flow saga
 
