@@ -143,9 +143,9 @@ A partitioned Kafka topic does not preserve order across streams the way a singl
 
 `KafkaDomainEventSource<E>` and `KafkaDomainEventSink<E>` are the domain-level counterparts, built with `KafkaDomainEventSource.builder(consumerConfig, feed)` and `KafkaDomainEventSink.using(cloudEventSink, cloudEventConverter)`.
 
-## What's guaranteed
+## Delivery guarantees
 
-[ADR 62](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0062-pluggable-projection-event-source.md) gives the rationale for these guarantees, which match those of a push feed.
+<a id="whats-guaranteed" />[ADR 62](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0062-pluggable-projection-event-source.md) gives the rationale for these guarantees, which match those of a push feed.
 
 Publication is at-least-once, as [Forwarding events to a broker](/docs/stores/brokers/#forwarding-events-to-a-broker) explains. Delivery is at-least-once, because a source acknowledges a message only once the handler has run without throwing, the filter has declined it, or the message has been parked.
 
@@ -155,9 +155,9 @@ After a restart, the broker redelivers whatever the source hadn't acknowledged.
 
 The event store is replayed again only when the `catchupMarker` you passed to `CatchupThenPushSubscriptionModel`, its third constructor argument, has no record that the catch-up finished. With `null` in its place, every restart replays it.
 
-## A runnable example
+## Runnable example
 
-The `example/broker/rabbitmq` module in the [occurrent](https://github.com/johanhaleby/occurrent) repository wires a stored event through the forwarder to RabbitMQ, back through the source, and into a projection, at both the CloudEvent level and the domain level.
+<a id="a-runnable-example" />The `example/broker/rabbitmq` module in the [occurrent](https://github.com/johanhaleby/occurrent) repository wires a stored event through the forwarder to RabbitMQ, back through the source, and into a projection, at both the CloudEvent level and the domain level.
 
 Its Testcontainers tests cover the catch-up-to-live handover, a failing handler not losing the message, a restart resuming without replaying the whole history, and `EventMetadata` surviving the round trip on the domain path:
 

@@ -84,7 +84,7 @@ A side effect is not the same as a [synchronous subscription](/docs/layer-1/sync
 
 The `SideEffect.executeSideEffect(...)` helper (formerly `PolicySideEffect.executePolicy(...)`) still works, but use `ExecuteOptions.sideEffect(...)` in new code.
 
-## Application Service transactional side-effects
+## Application service transactional side-effects
 
 In the example above, writing the events to the event store and executing synchronous side effects is not an atomic operation. If your app crashes after one side effect has run but before the rest of the work completes, a retry runs the side effects again, so they must be safe to run twice.
 
@@ -131,7 +131,7 @@ If your side effects write data to the same database as the event store, you can
 
 Given that you've defined a `MongoTransactionManager` in your Spring Boot configuration (and use this when creating your [event store instance](/docs/stores/mongodb-event-stores/#eventstore-with-spring-mongotemplate-blocking)) the side effects and events are written atomically in the same transaction.
 
-## Application Service Kotlin extensions
+## Application service Kotlin extensions
 
 <a id="kotlin-helper-functions" />If you're using [Kotlin](https://kotlinlang.org/), the domain function you pass to `execute` is a `(List<E>) -> List<E>` lambda that binds directly to the Java `execute(..., Function<List<E>, List<E>>)` member:
 

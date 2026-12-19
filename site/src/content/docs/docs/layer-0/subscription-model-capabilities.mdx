@@ -121,9 +121,9 @@ Of the reactor models Occurrent ships, only `ReactorCatchupSubscriptionModel` an
 
 The Kotlin extensions come from the same [Subscription DSL](/docs/layer-1/subscribing-to-domain-events/) module as `streamSubscriptions`/`subscriptions`, on both stacks, as `capability<T>()` and `hasCapability<T>()`, inferring `T` from the type argument instead of taking a `Class`.
 
-## Does composition order matter?
+## Wrapper composition order
 
-Order does not matter for interfaces you declare on your own model. `class MySubscriptionModel implements SubscriptionModel, IntrospectableSubscriptions, ReplayAwareSubscriptions` behaves identically no matter which order you list the interfaces in. Java doesn't care, and neither does anything in Occurrent that inspects the result.
+<a id="does-composition-order-matter" />Order does not matter for interfaces you declare on your own model. `class MySubscriptionModel implements SubscriptionModel, IntrospectableSubscriptions, ReplayAwareSubscriptions` behaves identically no matter which order you list the interfaces in. Java doesn't care, and neither does anything in Occurrent that inspects the result.
 
 Order does matter when composing wrappers, and the constraint is mostly the type system. Each wrapper's constructor declares what it needs its delegate to already be. `DurableSubscriptionModel` and `CatchupSubscriptionModel` (and their reactor equivalents) both require a `CheckpointAwareSubscriptionModel` delegate, so each has to sit directly on something that already is one, the raw Mongo model, or another wrapper that also implements it (`DurableSubscriptionModel` does, which is what lets `CatchupSubscriptionModel` wrap it). `CompetingConsumerSubscriptionModel` and `ManualStartSubscriptionModel` only require a plain `SubscriptionModel`, so they compose further out, and in fact can't compose any other way: `CompetingConsumerSubscriptionModel` doesn't implement `CheckpointAwareSubscriptionModel`, so `CatchupSubscriptionModel` can't wrap it even if you wanted it to.
 
@@ -132,5 +132,5 @@ Not every constraint is type-checked though. `ManualStartSubscriptionModel` has 
 The outermost layer that implements a capability is the one `findIn(..)` returns, see [the `findIn(..)` probe](#wrapping-and-the-findin-probe).
 
 :::tip[Using Spring Boot?]
-[What the starter configures](/docs/spring-boot/what-the-starter-configures/#how-the-subscription-model-is-built) shows the stack of models the starter builds.
+[What the starter configures](/docs/spring-boot/what-the-starter-configures/#subscription-model-construction) shows the stack of models the starter builds.
 :::

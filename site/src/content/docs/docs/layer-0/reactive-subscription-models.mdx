@@ -178,7 +178,7 @@ Then create a `CheckpointAwareSubscriptionModel`, that subscribes to the events 
   </TabItem>
 </Tabs>
 
-### Life-cycle<HeadingBadge text="Added in 0.32.0" />
+### Life cycle<HeadingBadge text="Added in 0.32.0" />
 
 `ReactorDurableSubscriptionModel` can be stopped, started, paused per subscription and shut down like any other reactor `SubscriptionModel`.
 
@@ -201,9 +201,9 @@ When the durable model drives the cold primitive itself, it begins from the posi
 
 The durable model tries that `globalCheckpointAsOfNow()` read again after each failure, with a delay that roughly doubles each time. The subscription doesn't start before the read returns. When it returns nothing, the subscription opens its feed at `StartAt.now()` each time it starts.
 
-### When no start position can be read
+### Unreadable start positions
 
-When the start-position read fails at registration or returns nothing, `ReactorDurableSubscriptionModel` refuses the subscription, whether the model is running or stopped. The blocking `ManualStartSubscriptionModel` refuses a `null` position the same way.
+<a id="when-no-start-position-can-be-read" />When the start-position read fails at registration or returns nothing, `ReactorDurableSubscriptionModel` refuses the subscription, whether the model is running or stopped. The blocking `ManualStartSubscriptionModel` refuses a `null` position the same way.
 
 The read isn't taken again once the subscription starts. A read taken then returns wherever the feed has reached by then, and starting from that loses the events written in between. A fallback to `StartAt.now()` would lose them too, because a wrapped model applies a start position when it opens its feed, not when it receives one.
 
@@ -228,7 +228,7 @@ So a position source that can never answer stops a brand new subscription rather
 
 To start a registration whose read returns nothing, set `startWhenNoStartPositionCanBeRecorded(true)` on `ReactorDurableSubscriptionModelConfig`.
 
-`ReactorMongoSubscriptionModel` returns nothing when the server refuses the `hostInfo` command, as a shared MongoDB Atlas cluster does. A read that fails is still refused. [When No Start Position Can Be Recorded](/docs/layer-0/durable-subscriptions/#when-no-start-position-can-be-recorded) explains what you risk by starting without a stored position.
+`ReactorMongoSubscriptionModel` returns nothing when the server refuses the `hostInfo` command, as a shared MongoDB Atlas cluster does. A read that fails is still refused. [Unrecordable start positions](/docs/layer-0/durable-subscriptions/#unrecordable-start-positions) explains what you risk by starting without a stored position.
 
 A dynamic start position can return `StartAt.subscriptionModelDefault()` too, and is then read for and refused the same way. When the wrapped model manages named subscriptions of its own, the durable model calls the function inside `subscribe(..)`, so what the function throws comes out of that call. The exception is a subscribe that takes over the delete of an earlier cancel after that delete has read the checkpoint, as described in [Cancelling a Subscription](/docs/layer-0/reactive-subscription-models/#cancelling-a-subscription).
 
@@ -236,9 +236,9 @@ When the function returns `StartAt.subscriptionModelDefault()`, the subscription
 
 When the durable model drives the cold primitive itself, it calls the function only once the subscription starts. A registration made while the model runs starts at once, so a refusal comes out on the handle `subscribe(..)` returned. For one made while the model is stopped, that handle waits, and the refusal comes out when `start(..)` or `resumeSubscription(..)` starts the subscription.
 
-### When two nodes register the same subscription
+### Same subscription on two nodes
 
-A brand new subscription stores the position it starts from, and storage keeps only the first write of that position.
+<a id="when-two-nodes-register-the-same-subscription" />A brand new subscription stores the position it starts from, and storage keeps only the first write of that position.
 
 When two nodes register the same brand new subscription at the same moment, each reads its own start position, and one of them stores it first. The other node can't confirm that the stored position is the one it read. Its registration is refused with `StartPositionAlreadyPinnedException`, instead of starting from a position it never read.
 
@@ -318,7 +318,7 @@ A wrapped model of your own that doesn't implement `IntrospectableSubscriptions`
 
 The reactor catch-up models are covered in [Reactor catch-up models](/docs/layer-0/catch-up-subscription/#reactor-catch-up-models). A `ReactorDurableSubscriptionModel` on top of one delegates to it, and refuses a named `subscribe(..)` when the model underneath is cold-only.
 
-The `occurrent-testing-junit-jupiter-reactor` extension covers the reactive stack the same way. See [Integration Testing](/docs/testing/integration-testing/) and [stopping every subscription, then opting in](/docs/testing/integration-testing/#stopping-every-subscription-then-opting-in) for how it stops a reactive subscription by default and lets a test opt it back in.
+The `occurrent-testing-junit-jupiter-reactor` extension covers the reactive stack the same way. See [Integration Testing](/docs/testing/integration-testing/) and [opt-in subscription startup](/docs/testing/integration-testing/#opt-in-subscription-startup) for how it stops a reactive subscription by default and lets a test opt it back in.
 
 :::tip[Using Spring Boot?]
 [What the starter configures](/docs/spring-boot/what-the-starter-configures/#subscriptions) says which of these settings the reactive starter turns on, and the properties that change them.

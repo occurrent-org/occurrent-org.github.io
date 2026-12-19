@@ -58,7 +58,7 @@ Both MongoDB subscription models continue from the position they had read to whe
 
 Many of the methods in the `SubscriptionModelLifeCycle` are good to have when you write integration tests. It's often useful to e.g. write events to the event store _without_ triggering all subscriptions listening to the events. With the life-cycle methods you can start and stop single subscriptions, to (integration) test them in isolation.
 
-You don't have to drive this by hand in your tests though. The `occurrent-testing-junit-jupiter-blocking` extension stops every subscription model by default and lets each test opt subscriptions back in, as described in [Integration Testing](/docs/testing/integration-testing/), including [using the subscription life cycle](/docs/testing/integration-testing/#using-the-subscription-life-cycle) and [stopping every subscription, then opting in](/docs/testing/integration-testing/#stopping-every-subscription-then-opting-in).
+You don't have to drive this by hand in your tests though. The `occurrent-testing-junit-jupiter-blocking` extension stops every subscription model by default and lets each test opt subscriptions back in, as described in [Integration Testing](/docs/testing/integration-testing/), including [using the subscription life cycle](/docs/testing/integration-testing/#using-the-subscription-life-cycle) and [opt-in subscription startup](/docs/testing/integration-testing/#opt-in-subscription-startup).
 
 `IntrospectableSubscriptions` and `ReplayAwareSubscriptions` are optional capabilities. `IntrospectableSubscriptions` has `subscriptionIds()`, and `ReplayAwareSubscriptions` has `isCatchingUp(subscriptionId)`. Both are described in [Subscription model capabilities](/docs/layer-0/subscription-model-capabilities/#optional-mixins), with the `findIn(..)` probe that finds them in a wrapped model.
 
@@ -133,7 +133,7 @@ A subscription running for the first time starts from wherever the wrapped model
 
 For a registration that resolves to the model's own default start position, only the three-argument `stoppedByDefault(SubscriptionModel, GlobalCheckpointSource, CheckpointStorage)` overload records that position at registration instead of at start. A registration that names its own position, a replay or an explicit checkpoint, still writes nothing there.
 
-The JUnit extension's [stopped-by-default testing](/docs/testing/integration-testing/#stopping-every-subscription-then-opting-in) is built on it.
+The JUnit extension's [stopped-by-default testing](/docs/testing/integration-testing/#opt-in-subscription-startup) is built on it.
 
 :::tip[Using Spring Boot?]
 `occurrent.subscription.mode=manual` wraps the starter's model in a `ManualStartSubscriptionModel`. See [What the starter configures](/docs/spring-boot/what-the-starter-configures/#manual-start).

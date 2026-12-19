@@ -75,9 +75,9 @@ Resuming continues from the stored checkpoint rather than replaying from the beg
 
 Under a [`ManualStartSubscriptionModel`](/docs/layer-0/subscription-life-cycle/#starting-subscriptions-manually), which Spring Boot's `occurrent.subscription.mode=manual` uses, `waitUntilStarted(timeout)` on the `Subscription` that `subscribe(..)` returns gives `false` until you call `resumeSubscription(id)`. `resumeSubscription(id)` returns a new `Subscription`, and that is the one to wait on.
 
-## Stopping every subscription, then opting in
+## Opt-in subscription startup
 
-Pausing the subscriptions a test does not want works until somebody adds a subscription to the application. The new one then runs in every test that never mentioned it, and a test that used to pass can start failing for a reason nowhere in its own code.
+<a id="stopping-every-subscription-then-opting-in" />Pausing the subscriptions a test does not want works until somebody adds a subscription to the application. The new one then runs in every test that never mentioned it, and a test that used to pass can start failing for a reason nowhere in its own code.
 
 Instead, stop every subscription before each test, and let each test start the ones it needs. `occurrent-testing-junit-jupiter-blocking` is the JUnit 5 extension that does it:
 
@@ -180,9 +180,9 @@ If you also empty the database between tests, hand that to the same extension ra
 
 `clearingStateWith` takes any `Runnable`, so you can pass the cleanup for any store.
 
-## Naming several subscriptions, or all of them
+## Starting several subscriptions
 
-Two shortcuts when a test needs more than one subscription:
+<a id="naming-several-subscriptions-or-all-of-them" />Two shortcuts when a test needs more than one subscription:
 
 `alwaysStart` names subscriptions that every test in the class needs, resumed in `beforeEach` right after the stop, so individual tests do not repeat themselves:
 

@@ -238,7 +238,9 @@ The position range is what a catch-up or a resumed subscription uses. `DcbReadOp
 
 **Direction, skip and limit do not affect the consistency token.** The token reflects every event matching the criteria at read time, not the handful you asked for. A read using `fromBeginning().backwards().limit(1)` followed by a `failIfEventsMatch(boundary, token)` append still fails if anything else was appended to that boundary, including events the read never returned.
 
-## Notes
+## DCB on an existing store
+
+<a id="notes" />
 
 * Existing historical stream events are not automatically DCB-readable. A DCB read matches on the `dcbtags` extension, and a stream-written event never has one, so history written before DCB was enabled needs `dcbtags` added and a `position` backfill before a DCB query can see it. The [position-backfill runbook](https://github.com/johanhaleby/occurrent/blob/main/doc/runbooks/position-backfill.md) covers the `position` part.
 * Turning on `DCB` (or `STREAM`) for the first time on an existing store can create the indexes that capability needs on startup. [MongoDB indexes](/docs/stores/mongodb-indexes/#adding-a-capability-to-an-existing-store) lists them and how to build them before you deploy.

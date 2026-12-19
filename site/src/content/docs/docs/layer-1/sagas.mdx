@@ -238,9 +238,9 @@ In Java a reaction returns the list of commands to issue, so returning an empty 
 
 `nothing` means there is nothing to issue, not that nothing happens. The branch still fires and still follows its `then`, so the flow advances either way.
 
-#### What a Reaction Reads
+#### Reaction parameters and `ReceivedEvents`
 
-An `on<T>` branch's reaction is handed the event that fired it, the way `on<PaymentReserved>(then = end) { payment -> ... }` is handed the `PaymentReserved`. A timeout has no such event, so its reaction takes a `received` parameter instead, the way the game lobby's does:
+<a id="what-a-reaction-reads" />An `on<T>` branch's reaction is handed the event that fired it, the way `on<PaymentReserved>(then = end) { payment -> ... }` is handed the `PaymentReserved`. A timeout has no such event, so its reaction takes a `received` parameter instead, the way the game lobby's does:
 
 ```kotlin
 timeout(after = Duration.ofMinutes(10), then = end) { received ->
@@ -261,7 +261,7 @@ The other accessors ask about an event type rather than about the start event. J
 | `none<T>()` | Whether no event of that type has arrived. | A `boolean`. |
 | `asList()` | The kept events in arrival order. | A `List<E>`. |
 
-Not every callback reads the same amount of an instance's history. [What each callback reads](/docs/layer-1/saga-step-conditions/#what-each-callback-reads) on the step conditions page lists which events each callback sees.
+Not every callback reads the same amount of an instance's history. [Callback visibility](/docs/layer-1/saga-step-conditions/#callback-visibility) on the step conditions page lists which events each callback sees.
 
 Those reified accessors are Kotlin extensions, so a file outside the `org.occurrent.dsl.saga.flow` package imports each one it uses, `import org.occurrent.dsl.saga.flow.initiating` for the example above. Leaving that import out for `initiating` specifically does not report a missing extension. `ReceivedEvents` also has a no-arg `initiating()` member, and a member wins over an extension, so the compiler points at that member with "No type arguments expected" and sends you looking in the wrong place.
 

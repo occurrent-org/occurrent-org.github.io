@@ -297,9 +297,9 @@ val newEvents = applicationService.executeAndReturnEvents(streamId, command, dec
 
 Combine one small decider per feature into a larger decider. Each feature decider has its own command, state, and event types, and the combined decider keeps their type safety. `adapt` and `compose` are in the `org.occurrent:occurrent-decider` module.
 
-### Widening a decider with `adapt`
+### Converting a decider's types with `adapt`
 
-Use `adapt` when a decider only handles one feature's commands and events, for example `Decider<CourseCommand, CourseState, CourseEvent>`, and you need it to work with the application's command and event types. That is the case when you pass it to an `ApplicationService` over all of the domain's events, and before you combine it with other feature deciders (see [Combining with `compose`](#combining-with-compose)). `adapt` converts the decider to the shared types. It ignores events from other features and treats commands from other features as no-ops.
+<a id="widening-a-decider-with-adapt" />Use `adapt` when a decider only handles one feature's commands and events, for example `Decider<CourseCommand, CourseState, CourseEvent>`, and you need it to work with the application's command and event types. That is the case when you pass it to an `ApplicationService` over all of the domain's events, and before you combine it with other feature deciders (see [Combining with `compose`](#combining-with-compose)). `adapt` converts the decider to the shared types. It ignores events from other features and treats commands from other features as no-ops.
 
 From Java you pass the feature's command and event types as `Class` arguments. In Kotlin you call `courseDecider.adapt()`, and the shared types come from the variable you assign it to:
 

@@ -77,9 +77,9 @@ var config = new DurableSubscriptionModelConfig(1).saveQuietPositionEvery(Durati
 
 A persist predicate that declines some events, such as `EveryN` with `n` above 1, can delay the save. A subscription that stops receiving events right after an event the predicate declined gets no position saved until the predicate stores one. A subscription started with an explicit `StartAt` gets none saved until the predicate has stored the position of an event.
 
-## When no start position can be recorded
+## Unrecordable start positions
 
-A new subscription that asks for `StartAt.subscriptionModelDefault()` gets its start position stored before any event is delivered. `DurableSubscriptionModel` gets that position by calling `globalCheckpoint()` on the subscription model it wraps, inside `subscribe(..)`. If the application crashes before the first checkpoint is saved, the subscription resumes from that stored position.
+<a id="when-no-start-position-can-be-recorded" />A new subscription that asks for `StartAt.subscriptionModelDefault()` gets its start position stored before any event is delivered. `DurableSubscriptionModel` gets that position by calling `globalCheckpoint()` on the subscription model it wraps, inside `subscribe(..)`. If the application crashes before the first checkpoint is saved, the subscription resumes from that stored position.
 
 When `globalCheckpoint()` returns `null` and nothing is stored for the subscription, `subscribe(..)` throws `IllegalStateException` and registers nothing. `NativeMongoSubscriptionModel` and `SpringMongoSubscriptionModel` return `null` when the server refuses the `hostInfo` command, which a shared MongoDB Atlas cluster does.
 
@@ -95,5 +95,5 @@ DurableSubscriptionModel subscriptionModel = new DurableSubscriptionModel(wrappe
 The subscription then starts with no stored position. If the application crashes before the first checkpoint is saved, the subscription starts over from wherever the feed has got to by the time it restarts. An event whose delivery failed before the crash is then not delivered again.
 
 :::tip[Using Spring Boot?]
-Set `occurrent.subscription.start-when-no-start-position-can-be-recorded=true` instead, see [What the starter configures](/docs/spring-boot/what-the-starter-configures/#starting-when-no-start-position-can-be-recorded).
+Set `occurrent.subscription.start-when-no-start-position-can-be-recorded=true` instead, see [What the starter configures](/docs/spring-boot/what-the-starter-configures/#unrecordable-start-positions).
 :::

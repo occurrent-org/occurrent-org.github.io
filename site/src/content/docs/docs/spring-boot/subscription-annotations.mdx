@@ -328,7 +328,7 @@ Here's a summary of the different startup modes:
 | `WAIT_UNTIL_STARTED` | The subscription waits until it's started up fully before Spring continues starting the rest of the application. Without it, a brand-new subscription can miss an event written by a request that arrives before the subscription has started. As soon as the subscription has received an event that is stored in a `org.occurrent.subscription.api.blocking.CheckpointStorage`, it'll never miss an event during startup. |
 | `BACKGROUND` | The subscription does not wait until it's started up fully before Spring continues starting the rest of the application. It starts in the background instead. Typically, this is useful if you instruct the subscription to start at an earlier date (such as the beginning of time), and you have a lot of events to read before the subscription has caught up. In this case, you may wish to start the Spring application before the subscription has fully started (i.e., before all historic events have been replayed) because waiting for all events to replay takes too long. The subscription will then replay all historic events in the background before switching to continuous mode. |
 
-These modes decide what happens while the application starts. The subscription handlers of a bean built after startup never wait for their replay, whatever `startupMode` says, see [When annotations register](/docs/spring-boot/subscription-annotations/#when-annotations-register).
+These modes decide what happens while the application starts. The subscription handlers of a bean built after startup never wait for their replay, whatever `startupMode` says, see [Annotation registration](/docs/spring-boot/subscription-annotations/#annotation-registration).
 
 ## Spring advice on handler methods
 
@@ -359,9 +359,9 @@ If the proxy can't reach a handler method, Spring Boot startup fails with `Subsc
 
 A private or final handler on a bean that isn't proxied at all still runs, since there's no advice to lose.
 
-## When annotations register
+## Annotation registration
 
-Every `@Subscription`, `@StreamSubscription`, `@DcbSubscription`, `@SynchronousSubscription`, `@Projection`, `@Snapshot` and `@Saga` registers after all singleton beans have been created and before any `ApplicationRunner` or `CommandLineRunner` runs. A subscription that only receives new events therefore sees an event written by an `ApplicationRunner`, but misses one written while the beans are still being created, from a `@PostConstruct` method for example.
+<a id="when-annotations-register" />Every `@Subscription`, `@StreamSubscription`, `@DcbSubscription`, `@SynchronousSubscription`, `@Projection`, `@Snapshot` and `@Saga` registers after all singleton beans have been created and before any `ApplicationRunner` or `CommandLineRunner` runs. A subscription that only receives new events therefore sees an event written by an `ApplicationRunner`, but misses one written while the beans are still being created, from a `@PostConstruct` method for example.
 
 A `@Lazy` bean whose declared type shows one of these annotations is built at that point too, so it registers with the others.
 

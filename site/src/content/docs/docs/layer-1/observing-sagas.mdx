@@ -87,7 +87,7 @@ Enumerating instances is cheap. Listing flow-saga instances never deserializes t
 
 Each saga gets one subscription, and that subscription delivers the events for all of its instances. An instance that cannot handle an event keeps failing for as long as your subscription model offers that event again.
 
-Quarantine can end that once the instance has been failing for a length of time you set, and only when the conditions in [What else has to be true](/docs/layer-1/observing-sagas/#what-else-has-to-be-true) hold as well. It is off by default, and [Turning quarantine on](/docs/layer-1/observing-sagas/#turning-quarantine-on) says how to turn it on and why it is off.
+Quarantine can end that once the instance has been failing for a length of time you set, and only when the conditions in [Quarantine conditions](/docs/layer-1/observing-sagas/#quarantine-conditions) hold as well. It is off by default, and [Turning quarantine on](/docs/layer-1/observing-sagas/#turning-quarantine-on) says how to turn it on and why it is off.
 
 When an instance is quarantined, this happens:
 
@@ -163,13 +163,13 @@ Override both or neither. The runner saves the envelope it read, so a store that
 
 `SpringMongoSagaStateStore` overrides both. `SagaStateStore.inMemory()` does not and does not need to, since it holds each envelope as an object rather than a document, so nothing there can fail to decode. `SagaInstances.find(sagaId)` uses `findWithoutState` too, so looking one instance up by id costs the same as enumerating them and also works for an instance whose state no longer decodes.
 
-### What else has to be true
+### Quarantine conditions
 
-An instance past its budget is quarantined only when a few other conditions are met too. The next three sections cover the ones you're most likely to run into, and the javadoc on `SagaStatus.QUARANTINED` lists every one.
+<a id="what-else-has-to-be-true" />An instance past its budget is quarantined only when a few other conditions are met too. The next three sections cover the ones you're most likely to run into, and the javadoc on `SagaStatus.QUARANTINED` lists every one.
 
-#### Use a subscription model that keeps every event
+#### Subscription models that keep every event
 
-Quarantine only works on a subscription model that keeps every event it delivers. A model says it does by implementing `HistoryRetainingSubscriptions` and returning `true` from `retainsEveryEvent()`.
+<a id="use-a-subscription-model-that-keeps-every-event" />Quarantine only works on a subscription model that keeps every event it delivers. A model says it does by implementing `HistoryRetainingSubscriptions` and returning `true` from `retainsEveryEvent()`.
 
 Quarantining an instance returns normally, which acknowledges the event to whatever fed it. Behind a broker source, the source then acknowledges the record to the broker, and nothing can hand that event to the saga a second time.
 
@@ -179,9 +179,9 @@ Quarantining an instance returns normally, which acknowledges the event to whate
 
 When you turn quarantine on for a saga on a model that returns `false` from `retainsEveryEvent()`, or doesn't implement `HistoryRetainingSubscriptions`, the runner switches it off again at startup and logs a `WARN` saying why. An instance that keeps failing on such a model is never quarantined.
 
-#### An event without a redelivery key is never quarantined
+#### Events without a redelivery key
 
-The failure record identifies the failing event by its redelivery key, the stream id with its stream version, or the global position when the event has no stream metadata. An event with neither can't be told apart from its own redelivery, so its budget never runs out and it is never quarantined.
+<a id="an-event-without-a-redelivery-key-is-never-quarantined" />The failure record identifies the failing event by its redelivery key, the stream id with its stream version, or the global position when the event has no stream metadata. An event with neither can't be told apart from its own redelivery, so its budget never runs out and it is never quarantined.
 
 `SagaRunnerConfig.redeliveryDetection` refuses such an event under `REQUIRED`, its default, before the saga sees it. You only meet this case after setting it to `BEST_EFFORT`.
 

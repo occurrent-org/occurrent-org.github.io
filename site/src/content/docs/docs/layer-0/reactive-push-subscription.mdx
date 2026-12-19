@@ -116,9 +116,9 @@ The tunables, the handover and the handler-concurrency contract are the same as 
 A running reactor replay can be stopped with `stopCatchUp()`, so shutting down does not wait for the whole history to be applied. Stopping the model itself also interrupts a running catch-up replay, the same as on the blocking stack.
 
 :::tip[Using Spring Boot?]
-The `startupMode` attribute of `@Projection` decides how the replay starts. `BACKGROUND` starts the application while the replay runs, and `DEFAULT` waits for it. A background replay's progress and any failure are recorded on `PushCatchupStatus`. A projection on a bean built after startup never waits, see [When Annotations Register](/docs/spring-boot/subscription-annotations/#when-annotations-register). See also [Fed by a push source](/docs/spring-boot/projection-annotation/#fed-by-a-push-source).
+The `startupMode` attribute of `@Projection` decides how the replay starts. `BACKGROUND` starts the application while the replay runs, and `DEFAULT` waits for it. A background replay's progress and any failure are recorded on `PushCatchupStatus`. A projection on a bean built after startup never waits, see [When Annotations Register](/docs/spring-boot/subscription-annotations/#annotation-registration). See also [Fed by a push source](/docs/spring-boot/projection-annotation/#fed-by-a-push-source).
 :::
 
-## Life-cycle<HeadingBadge text="Added in 0.32.0" />
+## Life cycle<HeadingBadge text="Added in 0.32.0" />
 
 Like its [blocking twin](/docs/layer-0/push-subscription/#life-cycle), a reactive `PushSubscriptionModel` can be stopped, started, paused per subscription, cancelled and shut down, and an event fed while it's stopped or paused never reaches the handler, the same as on the blocking model. `shutdown()` is one-way, the same as on the blocking model.

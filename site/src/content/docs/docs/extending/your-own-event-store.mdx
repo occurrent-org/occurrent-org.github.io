@@ -41,15 +41,15 @@ Each concrete suite requires one capability, or both:
 
 Every accessor on `EventStoreFixture` you don't override throws `UnsupportedOperationException` the moment a suite calls it, so a fixture that declares `DCB` but forgets to override `dcbEventStore()` (or `appendConditionModel()`, which has no default answer at all) fails right away, naming the capability and the method it's missing, instead of failing deep inside an unrelated test.
 
-## Refusing what you weren't built for
+## Unsupported capabilities
 
-If your store only supports one capability, calling into the other has to fail loudly. Throw `UnsupportedOperationException` (a subclass is fine too, choosing a more specific type isn't a contract violation) whose message names the capability, the way Occurrent's own MongoDB stores word it: "DCB capability is not enabled for this MongoEventStore." Never answer with an empty result or a silent no-op. An empty DCB read from a stream-only store looks identical to a correct query for events nobody wrote, and `CapabilityGuardConformance` exists specifically to catch that shortcut.
+<a id="refusing-what-you-werent-built-for" />If your store only supports one capability, calling into the other has to fail loudly. Throw `UnsupportedOperationException` (a subclass is fine too, choosing a more specific type isn't a contract violation) whose message names the capability, the way Occurrent's own MongoDB stores word it: "DCB capability is not enabled for this MongoEventStore." Never answer with an empty result or a silent no-op. An empty DCB read from a stream-only store looks identical to a correct query for events nobody wrote, and `CapabilityGuardConformance` exists specifically to catch that shortcut.
 
 That suite needs a store built with only `STREAM` and one built with only `DCB` to check each refusal against, so it only runs once you declare both capabilities. Those two limited stores come from `eventStoreWithoutStream()` and `eventStoreWithoutDcb()` on the fixture, returning `Optional<EventStoreWithoutStream>` and `Optional<EventStoreWithoutDcb>`, records holding the interfaces a store built with only one capability still implements. Leave either `Optional.empty()` and the corresponding half of the suite has nothing to check.
 
-## Positions are monotonic, with permanent gaps
+## Position monotonicity and gaps
 
-A global sequence position, whether it's what `PositionOrderedReader` hands back or the token a DCB append returns, is positive, unique and strictly increasing, with gaps allowed. A store can reserve a block of positions before it knows whether the write will succeed, and a rejected write can leave that block permanently unclaimed (see the [architecture decision record](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0084-what-a-position-guarantees.md) on what a position guarantees).
+<a id="positions-are-monotonic-with-permanent-gaps" />A global sequence position, whether it's what `PositionOrderedReader` hands back or the token a DCB append returns, is positive, unique and strictly increasing, with gaps allowed. A store can reserve a block of positions before it knows whether the write will succeed, and a rejected write can leave that block permanently unclaimed (see the [architecture decision record](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0084-what-a-position-guarantees.md) on what a position guarantees).
 
 `StreamPositionConformance` and `DcbEventStoreConformance` therefore derive every bound they read from a position they got back from an earlier write, never from a literal like `1` or `2`. Write your own assertions the same way if you extend these suites. Compare positions to each other, never to the value you expect the next one to have.
 
