@@ -25,14 +25,17 @@ Note that the table above is to be regarded as a rule of thumb, it's ok to map t
 
 ## Occurrent CloudEvent Extensions
 
-Occurrent automatically adds two [extension attributes](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md#extension-context-attributes) to each cloud event written to the [event store](/docs/layer-0/eventstore/):
+Occurrent adds these [extension attributes](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md#extension-context-attributes) to the cloud events it writes to the [event store](/docs/layer-0/eventstore/):
 
 | Attribute Name | Type | Description |
 | :- | :-: | :- |
-| `streamid` |         String         | An id that uniquely identifies a particular event stream. It's used to determine which events belong to which stream. |
-| `streamversion` | Long | The id of the stream version for a particular event. It's used for optimistic concurrency control. |
+| `streamid` | String | An id that uniquely identifies a particular event stream. It's used to determine which events belong to which stream. |
+| `streamversion` | Long | The version of the event in its stream. It's used for optimistic concurrency control. |
+| `position` | Long | A global position that increases with every append, shared by stream-written and DCB events. The paragraphs below say when a store writes it. |
+| `appendid` | String | The id of the write or append call that stored the event. Every event stored by the same call has the same value. |
+| `dcbtags` | String | The DCB tags of the event, one per line. Only events appended through the [DCB event store](/docs/layer-0/dcb-event-store/) have it, even when the tag set is empty. |
 
-These are required for Occurrent to operate. A long-term goal of Occurrent is to come up with a standardized set of cloud event extensions that are agreed upon and used by several different vendors.
+`streamid` and `streamversion` are required for Occurrent to operate. A long-term goal of Occurrent is to come up with a standardized set of cloud event extensions that are agreed upon and used by several different vendors.
 
 Since version 0.30.0, Occurrent also stamps every event with a global, monotonically increasing `position` extension, shared by stream-written and DCB events alike. It gives stream consumers the same total-ordering guarantee that DCB relies on, and stream catch-up reconciles on it rather than on wall-clock time. It is enabled by default for a new store. When a MongoDB store starts up against a collection that already holds events without a `position`, and position was only on by default rather than turned on explicitly, the store turns position off for itself instead of building the position index over the existing collection, and logs how to enable it. Enabling position explicitly with `EventStoreConfig.withStreamPosition()` (or the property `occurrent.event-store.stream.position=true`) keeps it on even over that existing data, in which case backfill the existing events first. A stream-only store can opt out with `EventStoreConfig.withoutStreamPosition()` (or `occurrent.event-store.stream.position=false`), but a store with the DCB capability always has it enabled.
 

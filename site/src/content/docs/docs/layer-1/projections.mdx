@@ -205,7 +205,7 @@ In Java, the on-demand fold is also a static entry point, `Projections.project(p
 int total = Projections.project(totalEnrolledStudents, domainEventQueries);
 ```
 
-It's only valid for a single-instance (singleton) projection, since combining every instance of a keyed projection into one blended state on demand would be nonsense; use `Projections.project(projection, queries, instanceId)` to scope a keyed projection to one instance instead. `Projections.project(dcbProjection, dcbQueries)` is the DCB counterpart to both; a DCB projection's criteria already scopes the read to one instance, so there's no keyed/singleton distinction to make.
+It's only valid for a single-instance (singleton) projection, since combining every instance of a keyed projection into one blended state on demand would be nonsense. Use `Projections.project(projection, queries, instanceId)` to scope a keyed projection to one instance instead. `Projections.project(dcbProjection, dcbQueries)` is the DCB counterpart to both. A DCB projection's criteria already scopes the read to one instance, so there's no keyed/singleton distinction to make.
 
 ## Read-your-writes
 

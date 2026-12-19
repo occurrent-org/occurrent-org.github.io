@@ -282,10 +282,11 @@ For example:
 <Tabs syncKey="lang">
   <TabItem label="Java">
     ```java
+    // com.mongodb.reactivestreams.client.MongoClients
     MongoClient mongoClient = MongoClients.create("mongodb://localhost:27017");
-    MongoTransactionManager mongoTransactionManager = new MongoTransactionManager(new SimpleMongoClientDatabaseFactory(mongoClient, "database"));
+    ReactiveMongoTemplate mongoTemplate = new ReactiveMongoTemplate(mongoClient, "database");
+    ReactiveMongoTransactionManager mongoTransactionManager = new ReactiveMongoTransactionManager(mongoTemplate.getMongoDatabaseFactory());
 
-    MongoTemplate mongoTemplate = new MongoTemplate(mongoClient, "database");
     EventStoreConfig eventStoreConfig = new EventStoreConfig.Builder()
                                                              // The collection where all events will be stored
                                                             .eventStoreCollectionName("events")
@@ -300,10 +301,11 @@ For example:
 
   <TabItem label="Kotlin">
     ```kotlin
+    // com.mongodb.reactivestreams.client.MongoClients
     val mongoClient = MongoClients.create("mongodb://localhost:27017")
-    val mongoTransactionManager = MongoTransactionManager(SimpleMongoClientDatabaseFactory(mongoClient, "database"))
+    val mongoTemplate = ReactiveMongoTemplate(mongoClient, "database")
+    val mongoTransactionManager = ReactiveMongoTransactionManager(mongoTemplate.mongoDatabaseFactory)
 
-    val mongoTemplate = MongoTemplate(mongoClient, "database")
     val eventStoreConfig = EventStoreConfig.Builder()
                                             // The collection where all events will be stored
                                            .eventStoreCollectionName("events")

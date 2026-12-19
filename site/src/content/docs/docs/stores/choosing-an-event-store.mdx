@@ -19,14 +19,7 @@ There are three different MongoDB EventStore implementations to choose from:
 
 ### MongoDB Schema
 
-All MongoDB EventStore implementations try to stay as close as possible to the [CloudEvents](https://cloudevents.io/) specification even in the persistence layer. Occurrent, by default, automatically adds a custom "Occurrent extension" to each cloud event that is written to an `EventStore`. The Occurrent CloudEvent Extension consists of these attributes:
-
-
-
-| Attribute Name | Type | Description |
-| :- | :-: | :- |
-| `streamid` |         String         | An id that uniquely identifies a particular event stream. It's used to determine which events belong to which stream. |
-| `streamversion` | Long | The id of the stream version for a particular event. It's used for optimistic concurrency control. |
+All MongoDB EventStore implementations try to stay as close as possible to the [CloudEvents](https://cloudevents.io/) specification even in the persistence layer. Occurrent adds its own extension attributes, such as `streamid` and `streamversion`, to each cloud event that is written to an `EventStore`. [Occurrent CloudEvent Extensions](/docs/layer-0/cloudevents/#occurrent-cloudevent-extensions) lists all of them.
 
 A json schema describing a complete Occurrent CloudEvent, as it will be persisted to a MongoDB collection, can be found [here](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/cloudevents-schema-occurrent.json) (a "raw" cloud event json schema can be found [here](https://github.com/tsurdilo/cloudevents-schema-vscode/blob/master/schemas/cloudevents-schema.json) for comparison).
 

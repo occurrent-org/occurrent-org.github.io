@@ -29,6 +29,8 @@ export const collections = {
             date: z.coerce.date(),
             summary: z.string(),
             hidewhatsoccurrent: z.boolean().optional(),
+            // false for a post that announces something other than a release, such as a blog post. It then shows its own title.
+            release: z.boolean().default(true),
         }),
     }),
 };

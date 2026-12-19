@@ -112,7 +112,7 @@ Check a flag like `running` in the predicate you pass to `execute`, not in `retr
 
 ## Retry and Transactions<HeadingBadge text="Added in 0.31.0" />
 
-A retry only works where it also owns the transaction, because only the code that began a transaction can begin a fresh one. A retry running inside somebody else's transaction spends its attempts on a transaction MongoDB already aborted at the first conflict, and every later attempt fails immediately on its first read. As of version %OCCURRENT_VERSION% Occurrent applies that rule across the whole write path.
+A retry only works where it also owns the transaction, because only the code that began a transaction can begin a fresh one. A retry running inside somebody else's transaction spends its attempts on a transaction MongoDB already aborted at the first conflict, and every later attempt fails immediately on its first read. Occurrent applies that rule across the whole write path.
 
 The two Spring MongoDB event stores check for an active transaction before they retry. When they find one they run the write once and let the conflict reach whoever owns the transaction. That covers the DCB append conflict, the any-version write condition, and the global position counter's first write. The native driver store has always behaved this way when it finds an ambient `ClientSession`.
 

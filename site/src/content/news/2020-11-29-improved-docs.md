@@ -4,6 +4,7 @@ category: news
 date: 2020-11-29
 version: 0.3.0
 title: Improved CloudEvent documentation 
+release: false
 summary: Improved CloudEvent documentation 
 ---
 
