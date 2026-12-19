@@ -43,6 +43,8 @@ So create one `PushSubscriptionModel` per projection, and give each its own queu
 
 This limit applies to `PushSubscriptionModel` only. A subscription model that reads from the event store serves any number of subscriptions, since each one keeps track of its own position.
 
+## Feeding it from a broker
+
 On the producer side, forward the stored `CloudEvent` to the broker as CloudEvents JSON, unchanged. On the listener side, reconstruct it from that CloudEvents JSON payload, hand it to `acceptOrDefer(CloudEvent)` and act on the `RoutingOutcome` it returns. In the example below, `acknowledge()`, `redeliverLater()`, `applyFailurePolicy()` and `stopConsuming()` stand for the calls your broker client makes:
 
 ```java
@@ -59,11 +61,24 @@ void onMessage(byte[] body) {
 }
 ```
 
-`acceptOrDefer(CloudEvent)` runs the registered handler synchronously, on the calling thread, when the event matches its filter. If the handler or the filter throws, the exception propagates back to your listener. Handle it the same way as `NOT_DELIVERABLE`. [Consuming from a broker](/docs/stores/brokers/#consuming-from-a-broker) says what to do with each outcome.
+`acceptOrDefer(CloudEvent)` runs the registered handler synchronously, on the calling thread, when the event matches its filter. If the handler or the filter throws, the exception propagates back to your listener. Handle it the same way as `NOT_DELIVERABLE`.
 
 `redeliverLater()` has to [hand the message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker), since not acknowledging it doesn't get it delivered again.
 
-## Feeding it from a broker
+Acknowledge the message only when the outcome is `DELIVERED` or `FILTERED`. [Consuming from a broker](/docs/stores/brokers/#consuming-from-a-broker) says what to do with the other outcomes. These are the outcomes:
+
+| Outcome | What happened |
+| :- | :- |
+| `DELIVERED` | The subscription's filter accepted the event and the handler ran. Behind a [`CatchupThenPushSubscriptionModel`](#replaying-the-event-store-before-going-live), it can also mean the event was buffered for the replay to deliver, or had already been delivered. When the handler throws, the outcome is still `DELIVERED`, and the handler's exception propagates out of `accept(..)` once the observer has been told. |
+| `FILTERED` | The subscription's filter looked at the event and declined it. Offering it to the same subscription again gets the same answer. |
+| `UNAVAILABLE` | No filter was asked, because nothing is registered, the model is stopped, or the subscription is paused. Nothing is thrown. |
+| `DEFERRED` | The filter accepted the event, but the `CatchupThenPushSubscriptionModel` in front of the handler didn't deliver it. That happens, for example, when its catch-up was stopped, or when a broker listener called `acceptOrDefer(..)` before the replay finished, or while an earlier delivery of the same event is still in progress on another thread. Nothing is thrown, and offering the event again later is safe. |
+| `NOT_DELIVERABLE` | The filter threw instead of answering, or the `CatchupThenPushSubscriptionModel` in front of the handler refused the event, for example because its live buffer is full while the replay is still running, or because the event's `getId()` is `null`, since that model tells events apart by id. The exception propagates out of `accept(..)` either way. |
+| `REFUSED` | The `CatchupThenPushSubscriptionModel` in front of the handler refused the event because its replay failed, and it refuses every event from then on. The exception propagates out of `accept(..)`. |
+
+Don't acknowledge a message just because `accept(..)` returned. It returns normally while the handler hasn't applied the event, for an event no subscription takes, while the model is stopped or the subscription is paused, and behind a `CatchupThenPushSubscriptionModel` before the handler has applied the event. For the same reason, don't base an acknowledgement on what a `PushObserver` is told. The observer is told `DELIVERED` even when the handler threw.
+
+The [RabbitMQ and Kafka sources](/docs/stores/brokers/#consuming-from-a-broker) do all of this for you.
 
 ## Observing pushed events<HeadingBadge text="Added in 0.34.0" />
 
@@ -84,26 +99,13 @@ PushSubscriptionModel pushModel = new PushSubscriptionModel(DataFieldReader.refu
         });
 ```
 
-`accept(..)` doesn't throw for an event that no subscription takes, because the in-memory event store calls it too, as the listener you pass to an `InMemoryEventStore`. By then the event is already stored, so throwing would only make the write call fail, without undoing the write. [ADR 104](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0104-an-undeliverable-push-event-is-refused-not-acknowledged.md) has the reasoning, and the amendment to [ADR 133](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0133-a-broker-is-a-transport-for-the-push-feed-and-never-a-subscription-model.md) says why the in-memory event store is the only write path this covers.
+`accept(..)` doesn't throw for an event that no subscription takes. The in-memory event store calls it too, as the listener you pass to an `InMemoryEventStore`. [ADR 104](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0104-an-undeliverable-push-event-is-refused-not-acknowledged.md) has the reasoning, and the amendment to [ADR 133](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0133-a-broker-is-a-transport-for-the-push-feed-and-never-a-subscription-model.md) says why the in-memory event store is the only write path this covers.
 
 Pass your own `DataFieldReader` instead of `DataFieldReader.refusing()` if the subscription's filter also needs to match on fields inside the event's `data`.
 
 The observer is called once for each event, after the subscription's handler has run, or straight away when no handler runs. It's called whether the handler succeeded or threw.
 
-`outcome` is a `RoutingOutcome` with six values. It tells "the filter declined this event" apart from "nothing was there to receive it".
-
-Several of the outcomes involve a `CatchupThenPushSubscriptionModel` in front of the handler. That's the wrapper that replays the event store before it delivers live events, and it's described further down in this section.
-
-| Outcome | What happened |
-| :- | :- |
-| `DELIVERED` | The subscription's filter accepted the event and the handler ran. Behind a `CatchupThenPushSubscriptionModel`, it can also mean the event was buffered for the replay to deliver, or had already been delivered. When the handler throws, the outcome is still `DELIVERED`, and the handler's exception propagates out of `accept(..)` once the observer has been told. |
-| `FILTERED` | The subscription's filter looked at the event and declined it. Offering it to the same subscription again gets the same answer. |
-| `UNAVAILABLE` | No filter was asked, because nothing is registered, the model is stopped, or the subscription is paused. Nothing is thrown. |
-| `DEFERRED` | The filter accepted the event, but the `CatchupThenPushSubscriptionModel` in front of the handler didn't deliver it. That happens, for example, when its catch-up was stopped, or when a broker listener called `acceptOrDefer(..)`, described below, before the replay finished. Nothing is thrown, and offering the event again later is safe. |
-| `NOT_DELIVERABLE` | The filter threw instead of answering, or the `CatchupThenPushSubscriptionModel` in front of the handler refused the event, for example because its live buffer is full while the replay is still running. The exception propagates out of `accept(..)` either way. |
-| `REFUSED` | The `CatchupThenPushSubscriptionModel` in front of the handler refused the event because its replay failed, and it refuses every event from then on. The exception propagates out of `accept(..)`. |
-
-Don't base a broker acknowledgement on what the observer is told. The observer is told `DELIVERED` even when the handler threw, and, behind a `CatchupThenPushSubscriptionModel`, when `accept(..)` only buffered the event. Base it on the outcome that `acceptOrDefer(..)` returns, described below. [Consuming from a broker](/docs/stores/brokers/#consuming-from-a-broker) says what to do with each outcome.
+`outcome` is a `RoutingOutcome` with six values, listed in [Feeding it from a broker](#feeding-it-from-a-broker). It tells "the filter declined this event" apart from "nothing was there to receive it".
 
 A broker listener that can redeliver a message should call `acceptOrDefer(CloudEvent)` instead of `accept(..)`. It routes the event the same way, except that a `CatchupThenPushSubscriptionModel` in front that hasn't reached live delivery yet refuses the event instead of buffering it, and reports `DEFERRED`.
 
@@ -132,32 +134,17 @@ The two constructors that take no observer use `PushObserver.noop()`. With it, `
 
 `accept(Iterable<CloudEvent>)` stops the batch at the first event where routing throws, whether its handler threw, its filter threw, or a `CatchupThenPushSubscriptionModel` in front refused it. The events after it are neither routed nor observed. An `Error` other than `AssertionError` from the observer stops the batch the same way.
 
-No broker dependency is added by this module, you pick and wire up RabbitMQ, Kafka, or anything else yourself. The `CloudEventConverter.toDomainEvent(...)` call inside the projection runner needs the extension attributes your handlers rely on, so make sure the pushed `CloudEvent` carries at least `streamid` and `streamversion`, and `position` too if something downstream (such as a catch-up model) reads it.
+No broker dependency is added by this module, you pick and wire up RabbitMQ, Kafka, or anything else yourself. The `CloudEventConverter.toDomainEvent(...)` call inside the projection runner needs the extension attributes your handlers rely on, so make sure the pushed `CloudEvent` has at least `streamid` and `streamversion`, and `position` too if something downstream (such as a catch-up model) reads it.
 
 Feeding the `PushSubscriptionModel` straight from an event store's writes is supported only for the in-memory event store. Its listener calls `accept(Iterable<CloudEvent>)`, and there a crash before the handler has run loses the event from the store too.
 
 The `PushSubscriptionModel` keeps no record of which events a subscription has handled. So with a durable event store, such as MongoDB, the subscription never sees an event if the application crashes after the write has committed but before the handler has run. Use a [durable subscription](/docs/layer-0/durable-subscriptions/) there, or forward the events to a broker and call `acceptOrDefer(CloudEvent)` from its listener.
 
-When a broker feeds the model, don't acknowledge a message just because `accept(..)` returned. The broker never sends an acknowledged message again, and `accept(..)` returns normally in cases where the handler hasn't applied the event:
-
-* for an event no subscription takes
-* while the model is stopped or the subscription is paused
-* behind a `CatchupThenPushSubscriptionModel`, before the handler has applied the event, or without the handler ever applying it
-
-Call `acceptOrDefer(CloudEvent)` instead. It returns the event's `RoutingOutcome`, and you acknowledge the message only when that is `RoutingOutcome.DELIVERED` or `RoutingOutcome.FILTERED`. [Consuming from a broker](/docs/stores/brokers/#consuming-from-a-broker) says what to do with the other outcomes. Here is when it returns them:
-
-* `UNAVAILABLE` for an event no subscription takes, and while the model is stopped or the subscription is paused.
-* `DEFERRED`, with a `CatchupThenPushSubscriptionModel` in front, for an event that arrives before that model has gone live, while its catch-up is stopped, or while an earlier delivery of the same event is still in progress on another thread.
-* `REFUSED` for every event once a catch-up in front has failed.
-* `NOT_DELIVERABLE`, with a `CatchupThenPushSubscriptionModel` in front, for an event whose `getId()` is `null`, since that model tells events apart by id. Handle it the same way as a handler that throws.
-
-The [RabbitMQ and Kafka sources](/docs/stores/brokers/#consuming-from-a-broker) do all of this for you.
-
 A handler that feeds another `PushSubscriptionModel` from inside its own subscription has to act on what `acceptOrDefer(..)` returns, because nothing redelivers an event that the other model refuses. For example, throw on anything but `DELIVERED` or `FILTERED`, so the outer handler fails instead of returning as if the event had been handled. Calling `accept(..)` there is no safer, since it also returns normally for an event no subscription takes, and while the model is stopped or the subscription is paused.
 
 ## Replaying the event store before going live
 
-A push subscription only ever sees the live tail. A broker is not a log, so a new or rebuilt projection can't be backfilled from the queue. Replay history from the event store first, with [EventStore Queries](/docs/layer-0/eventstore-queries/) or a [catch-up subscription](/docs/layer-0/catch-up-subscription/), and only then attach the push feed to keep the projection current.
+A push subscription receives only events published after it started. The broker doesn't keep the events it has delivered, so a new or rebuilt projection can't get history from it. Replay history from the event store first, with [EventStore Queries](/docs/layer-0/eventstore-queries/) or a [catch-up subscription](/docs/layer-0/catch-up-subscription/), and only then attach the push feed to keep the projection current.
 
 `CatchupThenPushSubscriptionModel` automates that catch-up. Wrap it around the `PushSubscriptionModel` and give it the event store as the replay source.
 
@@ -181,20 +168,24 @@ At the default of 10000 the two caches together hold up to 20000 events, twice t
 
 If the replay and the live feed overlap by more than `dedupCacheSize` events, an event can reach your handler twice, so make sure that applying an event a second time doesn't change your read model.
 
-The second, `maxBufferedEvents`, caps the live events buffered during the replay, at 100000 by default. It is a fail-loud ceiling rather than a throttle. Only `accept(..)` fills it, since `acceptOrDefer(..)` refuses an event during the replay instead of buffering it.
+The second, `maxBufferedEvents`, caps the live events buffered during the replay, at 100000 by default. When the buffer is full, the next `accept(..)` throws. Only `accept(..)` fills it, since `acceptOrDefer(..)` refuses an event during the replay instead of buffering it.
 
-When the buffer is full, the in-memory event store's write call throws, even though the event is already stored. The `PushSubscriptionModel`'s `accept(events)` stops at that event and doesn't route any of the later events from the same write either, so the subscription can miss all of them. Pass `CatchupThenLiveOptions` to change either:
+When that happens, the in-memory event store's write call throws, even though the event is already stored. The `PushSubscriptionModel`'s `accept(events)` stops at that event and doesn't route any of the later events from the same write either, so the subscription can miss all of them. Pass `CatchupThenLiveOptions` to change either:
 
 ```java
 CatchupThenPushSubscriptionModel model = new CatchupThenPushSubscriptionModel(
         eventStore, pushModel, checkpointStorage, new CatchupThenLiveOptions(50_000, 200_000));
 ```
 
-Once the handover is live, the handler can be called concurrently. Handler calls are no longer serialized behind the handover's own lock, so a listener container configured with more than one delivering thread runs your handler on all of them at once, and the handler must tolerate that. A single-threaded listener, the common case, sees no change. The reasoning, including the measured throughput this buys, is in [ADR 0108](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0108-a-live-push-handler-runs-outside-the-handover-lock.md).
+Once the handover is live, the handler can be called from several threads at once, one per delivering listener thread. A listener container configured with more than one delivering thread runs your handler on all of them, so the handler must tolerate that. [ADR 0108](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0108-a-live-push-handler-runs-outside-the-handover-lock.md) has the reasoning.
 
-The default projection materializer has no locking of its own, so once the handler can run concurrently, two threads handling different events for the same projection key can both read the same state, and the second save then overwrites the first without telling you. Pass a `RetryStrategy` to `Projections.materializedView(..)`, or to `Projections.domainEventFeed(..)` for the domain-event variant below, so a losing write re-reads and re-applies instead of being overwritten. That only helps once your store detects the conflict and throws, an optimistic-locking failure or a unique-key violation, since a retry that never sees an exception has nothing to retry. Keeping the delivering side single-threaded, the default, is the other way to avoid this.
+The default projection materializer has no locking of its own. When the handler runs concurrently, two threads handling different events for the same projection key can both read the same state, and the second save overwrites the first without telling you.
 
-Live-resume stays the broker's job. The model persists no live position watermark. It only records that the catch-up finished, in the `checkpointStorage` you pass. That record is the catch-up marker. A restart that finds it skips the replay and lets the broker redeliver whatever the consumer had not yet acknowledged. Pass `null` and it records nothing, so every restart replays the history.
+Pass a `RetryStrategy` to `Projections.materializedView(..)`, or to `Projections.domainEventFeed(..)` for the domain-event variant below, so a losing write re-reads and re-applies instead of being overwritten. That only helps when your store detects the conflict and throws, an optimistic-locking failure or a unique-key violation, since a retry that never sees an exception has nothing to retry.
+
+Keeping the delivering side single-threaded, the default, also avoids this.
+
+After a restart, the broker redelivers what wasn't acknowledged. The model stores no live position. It only records that the catch-up finished, in the `checkpointStorage` you pass. That record is the catch-up marker. A restart that finds it skips the replay and lets the broker redeliver whatever the consumer had not yet acknowledged. Pass `null` and it records nothing, so every restart replays the history.
 
 Delivery is therefore at-least-once, so the projection must tolerate seeing the same event twice. Correctness across a restart depends on the broker retaining the backlog for an offline consumer (a durable queue with a preserved offset). If the consumer is offline longer than the broker retains, rebuild the projection.
 
@@ -221,9 +212,9 @@ boolean readyToServe() {
 
 ## Life-cycle<HeadingBadge text="Added in 0.32.0" />
 
-Like every other subscription model, a `PushSubscriptionModel` can be stopped, started, paused per subscription, cancelled and shut down. There's no feed behind it holding events back, so an event handed to `accept(..)` while the model is stopped, or a subscription is paused, never reaches that handler, and resuming does not replay it. That's dropped, not deferred. `shutdown()` is one-way. A model that's been shut down stays that way. This is the same contract [`SynchronousSubscriptionModel` runs on](/docs/layer-1/synchronous-subscriptions/#life-cycle), and it's what lets a test [stop every subscription model in the application and opt back in per test](/docs/testing/integration-testing/#stopping-every-subscription-then-opting-in), a `PushSubscriptionModel` included.
+Like every other subscription model, a `PushSubscriptionModel` can be stopped, started, paused per subscription, cancelled and shut down. There's no feed behind it holding events back, so an event handed to `accept(..)` while the model is stopped, or a subscription is paused, never reaches that handler, and resuming does not replay it. `shutdown()` is one-way. A model that's been shut down stays that way. This is the same contract [`SynchronousSubscriptionModel` runs on](/docs/layer-1/synchronous-subscriptions/#life-cycle), and it's what lets a test [stop every subscription model in the application and opt back in per test](/docs/testing/integration-testing/#stopping-every-subscription-then-opting-in), a `PushSubscriptionModel` included.
 
-`CatchupThenPushSubscriptionModel` gained the same full life cycle in 0.32.0, on both stacks, and stopping it now also interrupts a catch-up replay that's already running rather than only the live feed behind it. Starting it again replays the interrupted history from the beginning, and `start(false)` leaves that replay for `resumeSubscription(..)` to pick up on its own.
+`CatchupThenPushSubscriptionModel` has the same life cycle on both stacks. `stop()` also interrupts a running catch-up replay. Starting it again replays the interrupted history from the beginning, and `start(false)` keeps that replay paused until `resumeSubscription(..)`.
 
 ## Feeding domain events instead of CloudEvents<HeadingBadge text="Layer 1" variant="tip" />
 
@@ -242,7 +233,19 @@ public void onMessage(OrderEvent event) {
 
 For a new or rebuilt projection that also needs to catch up, use `CatchupProjectionFeed`. Live events are still applied as domain events, and only the one-time catch-up reads the event store and converts each replayed event once.
 
-`CatchupProjectionFeed.create(...)` takes the feed's id, the projection, its repository, the event store, the CloudEvent converter, a function that returns an event's id, and the `CheckpointStorage` that records that the catch-up finished. Your listener passes each event to `acceptAndWait(event)`, called `accept(event)` before 0.34.0, or to `acceptAndWait(metadata, event)` when the message also includes the stream id, version or position. `catchUp()` replays the projection's history and then goes live, or goes live right away when the `CheckpointStorage` records that an earlier catch-up finished. On the blocking stack it runs on the thread that calls it, so call it from a thread other than the listener's:
+`CatchupProjectionFeed.create(...)` takes these arguments, in order:
+
+1. the feed's id
+2. the projection
+3. its repository
+4. the event store
+5. the CloudEvent converter
+6. a function that returns an event's id
+7. the `CheckpointStorage` that records that the catch-up finished
+
+Your listener passes each event to `acceptAndWait(event)` (called `accept(event)` before 0.34.0), or to `acceptAndWait(metadata, event)` when the message also includes the stream id, version or position.
+
+`catchUp()` replays the projection's history and then goes live, or goes live right away when the `CheckpointStorage` records that an earlier catch-up finished. On the blocking stack it runs on the thread that calls it, so call it from a thread other than the listener's:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -286,7 +289,9 @@ For a new or rebuilt projection that also needs to catch up, use `CatchupProject
 
 `catchUp()` starts holding live events before it reads the history. An event passed to `acceptAndWait(...)` during the replay waits in memory, and `acceptAndWait(...)` doesn't return, or its `Mono` doesn't complete, until the event is applied. Once the last replayed event is applied, the feed applies the held events in the order they arrived and then goes live. The same holds for a catch-up started on a feed that's already live.
 
-An event can arrive both ways, once from the replay and once from the listener. The feed compares the ids your id function returns, `OrderEvent::eventId` above, and skips a live event whose id the replay already applied. `acceptAndWait(...)` then returns normally, so the listener acknowledges the message as usual. The feed remembers the last 10000 replayed ids, so a copy that arrives after the feed went live is skipped too. An older copy is applied again, so applying an event twice must leave the read model unchanged.
+An event can arrive both ways, once from the replay and once from the listener. The feed compares the ids your id function returns, `OrderEvent::eventId` above, and skips a live event whose id the replay already applied. `acceptAndWait(...)` then returns normally, so the listener acknowledges the message as usual.
+
+The feed remembers the last 10000 replayed ids, so a copy that arrives after the feed went live is skipped too. An older copy is applied again, so applying an event twice must leave the read model unchanged.
 
 The feed holds at most 100000 events waiting to be applied, the `maxBufferedEvents` of `CatchupThenLiveOptions`. Once that many are waiting, it refuses the next one.
 
@@ -376,7 +381,7 @@ If you do call the feed from the projection, the two stacks behave differently.
 
 On the blocking stack, once the feed is live, the event is applied on the same thread before `acceptAndWait(...)` returns. During a replay, `acceptAndWait(...)` throws an `IllegalStateException` instead:
 
-* If the exception leaves the projection, the catch-up fails. A failed catch-up writes no catch-up marker, the record that the catch-up finished, so the next start replays the same history and fails the same way.
+* If the projection lets the exception propagate, the catch-up fails. A failed catch-up writes no catch-up marker, the record that the catch-up finished, so the next start replays the same history and fails the same way.
 * If the projection catches the exception, the event isn't applied.
 
 The projection can't ask the feed whether a replay is running. A view that implements `ReplayAware` is told when a replay starts and ends, so it can skip the call during a replay, but then a read model rebuilt by a replay lacks every event it skipped.
