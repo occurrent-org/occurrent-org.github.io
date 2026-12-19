@@ -9,7 +9,7 @@ stack: [spring-boot]
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-You can declare a maintained snapshot with `@Snapshot` on both the blocking and reactor stacks. A factory method returning a `SnapshotView` is registered as a managed subscription that keeps one snapshot per stream up to date, exactly like `@Projection`, including catch-up from history and durable resume. A factory returning a `DcbSnapshotView` instead maintains one snapshot per DCB boundary. Resolve the store with `store = SomeStore.class` or `storeName`, or leave both unset for a zero-config MongoDB store (`SpringMongoSnapshotStore` on the blocking stack, `ReactiveSpringMongoSnapshotStore` on the reactor stack). `everyNEvents` throttles how often the maintained snapshot is written, and `mode` selects `ASYNC` (catch-up then live) or `SYNCHRONOUS` (updated on the write path for read-your-writes).
+Annotate a factory method that returns a `SnapshotView` with `@Snapshot` to declare a [maintained snapshot](/docs/layer-1/snapshots/#snapshots-without-a-decider). It works on both the blocking and reactor stacks. The starter registers the method as a managed subscription that keeps one snapshot per stream up to date, like `@Projection`, including catch-up from history and durable resume. A factory returning a `DcbSnapshotView` maintains one snapshot per DCB boundary.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -37,8 +37,15 @@ You can declare a maintained snapshot with `@Snapshot` on both the blocking and 
   </TabItem>
 </Tabs>
 
+`@Snapshot` takes:
+
+| Attribute | Description |
+| :- | :- |
+| `id` | The subscription id and durable checkpoint key (required). It must be unique across all subscriptions, projections and snapshots. |
+| `store` / `storeName` | Select the `SnapshotStore` bean by type or by name. With both unset, the starter uses the unique `SnapshotStore` bean, otherwise `SpringMongoSnapshotStore` on the blocking stack or `ReactiveSpringMongoSnapshotStore` on the reactor stack. |
+| `everyNEvents` | Saves the snapshot at most once every n stream versions, or once every n events of the boundary for a DCB snapshot. The default `1` saves after every handled event. |
+| `mode` | `ASYNC` (the default) updates the snapshot from a catch-up subscription, then live. `SYNCHRONOUS` updates it on the write path, for read-your-writes. |
+
 The subscription that keeps the snapshot up to date is filtered to the event types the `SnapshotView` registers handlers for, derived as described in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/). If the `SnapshotView` registers a handler for a type listed as refused in that section, Spring Boot startup fails.
 
-:::note
-The declarative `@Snapshot` annotation works on both the blocking and reactor stacks, for stream and DCB. The application services and the `SnapshotViews` facade described in the other sections are the programmatic path when you would rather not use the annotation.
-:::
+To use snapshots from code instead of the annotation, see [Snapshots](/docs/layer-1/snapshots/).
