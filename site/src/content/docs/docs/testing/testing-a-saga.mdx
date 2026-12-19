@@ -11,7 +11,7 @@ import { TabItem, Tabs } from "@astrojs/starlight/components";
 
 The sagas below are the ones from [the Flow DSL](/docs/layer-1/sagas/#the-flow-dsl), and they are kept compiling as real tests in `dsl/saga-dsl/common/src/test`, so what you read here is what runs.
 
-Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch that ends the flow, so the saga completes. `start(...)` is a small test helper that applies the start event, shown under [Two things to know before you write the first test](/docs/testing/testing-a-saga/#two-things-to-know-before-you-write-the-first-test):
+Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch that ends the flow, so the saga completes. `start(...)` is a small test helper that applies the start event, shown under [Test setup](/docs/testing/testing-a-saga/#test-setup):
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -35,9 +35,9 @@ Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch tha
   </TabItem>
 </Tabs>
 
-## Two things to know before you write the first test
+## Test setup
 
-`step` runs `evolve` and `react` but not `onStart`. A start event creates the instance, and `onStart` runs once at that point, so apply the start event the way `SagaRunner` does. Every saga test needs this, so write a small helper:
+<a id="two-things-to-know-before-you-write-the-first-test" />`step` runs `evolve` and `react` but not `onStart`. A start event creates the instance, and `onStart` runs once at that point, so apply the start event the way `SagaRunner` does. Every saga test needs this, so write a small helper:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -94,9 +94,9 @@ Effects are not only commands. Leaving a step whose timeout was started cancels 
 
 In Kotlin, call both accessors with parentheses, because they are methods rather than record components.
 
-## Firing a timeout without waiting
+## Firing timeouts
 
-Fire a timeout in a test by naming its timer, instead of waiting for time to pass. A flow step's timer is named after the step, and `stepTimer` from the flow DSL gives you that name:
+<a id="firing-a-timeout-without-waiting" />Fire a timeout in a test by naming its timer, instead of waiting for time to pass. A flow step's timer is named after the step, and `stepTimer` from the flow DSL gives you that name:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -131,9 +131,9 @@ The deadline only tells `SagaRunner` when to fire the timer. Once it fires, the 
 
 A timeout for a timer name the saga doesn't know does nothing. Test that case too, since it's what a typo in a `reactOnTimeout` name looks like.
 
-## A condition, one event at a time
+## Testing conditions
 
-A condition fires once it is satisfied, counted since the step was entered. Test the steps before the condition is met. A partial match must not fire, and the other alternative can fire instead. Using the `review` saga from [Step conditions](/docs/layer-1/saga-step-conditions/), one `Approved` is not enough to publish, a second one is, and a single `Rejected` discards immediately without waiting for anything else. Feed the events one at a time and pass each step's state into the next:
+<a id="a-condition-one-event-at-a-time" />A condition fires once it is satisfied, counted since the step was entered. Test the steps before the condition is met. A partial match must not fire, and the other alternative can fire instead. Using the `review` saga from [Step conditions](/docs/layer-1/saga-step-conditions/), one `Approved` is not enough to publish, a second one is, and a single `Rejected` discards immediately without waiting for anything else. Feed the events one at a time and pass each step's state into the next:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -232,9 +232,9 @@ Write the partial case first. A condition that fires too early passes a test tha
 
 A guard (an `onlyIf` predicate, see [Step conditions](/docs/layer-1/saga-step-conditions/)) is tested the same way, by driving the same branch twice with events that differ only in the guarded value and asserting the flow moved in one case and not the other.
 
-## Through the executor, once
+## End-to-end test through the executor
 
-One test through `SagaRunner` checks that it subscribes, correlates events to instances, stores state and dispatches commands. Use the in-memory event store and subscription model, `SagaStateStore.inMemory()`, and a `CommandDispatcher` that collects into a list so you can assert on it.
+<a id="through-the-executor-once" />One test through `SagaRunner` checks that it subscribes, correlates events to instances, stores state and dispatches commands. Use the in-memory event store and subscription model, `SagaStateStore.inMemory()`, and a `CommandDispatcher` that collects into a list so you can assert on it.
 
 A timeout is the one case that genuinely needs time to pass here, and the poll interval is configurable so it does not need much. Shrink both the interval and the saga's own timeout. The `null` argument to `run` is the start position, where `null` means the subscription model's default:
 

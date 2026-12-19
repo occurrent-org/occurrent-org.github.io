@@ -17,7 +17,7 @@ There are three different MongoDB EventStore implementations to choose from:
 * [Spring (Blocking)](/docs/stores/mongodb-event-stores/#eventstore-with-spring-mongotemplate-blocking)
 * [Spring (Reactive)](/docs/stores/mongodb-event-stores/#eventstore-with-spring-reactivemongotemplate-reactive)
 
-### MongoDB Schema
+### MongoDB schema
 
 All MongoDB EventStore implementations try to stay as close as possible to the [CloudEvents](https://cloudevents.io/) specification even in the persistence layer. Occurrent adds its own extension attributes, such as `streamid` and `streamversion`, to each cloud event that is written to an `EventStore`. [Occurrent CloudEvent Extensions](/docs/layer-0/cloudevents/#occurrent-cloudevent-extensions) lists all of them.
 
@@ -63,7 +63,7 @@ Here's an example of what you can expect to see in the "events" collection when 
 }
 ```
 
-### MongoDB Time Representation
+### MongoDB time representation
 
 The CloudEvents specification says that the [time attribute](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md#time), if present, must adhere to the [RFC 3339 specification](https://tools.ietf.org/html/rfc3339). To accommodate this in MongoDB, the `time` attribute must be persisted as a `String`.
 

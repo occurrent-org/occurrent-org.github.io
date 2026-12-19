@@ -96,9 +96,9 @@ A criterion built from a sealed type also matches every concrete type it permits
 
 There are three ways to fix a refused declaration, and which one fits depends on who owns the events.
 
-## Seal the hierarchy
+## Sealed hierarchies
 
-Prefer this when you own the events, because the declaration then keeps working as you add event types under it:
+<a id="seal-the-hierarchy" />Prefer this when you own the events, because the declaration then keeps working as you add event types under it:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -125,9 +125,9 @@ Prefer this when you own the events, because the declaration then keeps working 
 
 For a concrete class that is neither final nor sealed, marking it `final` is the smaller fix when nothing extends it. In Kotlin that means dropping `open`, since a Kotlin class is final unless it says otherwise.
 
-## Declare the concrete event types
+## Concrete event types
 
-Use this when the hierarchy is not yours to seal, or is deliberately open. List the concrete types where you would have named the supertype:
+<a id="declare-the-concrete-event-types" />Use this when the hierarchy is not yours to seal, or is deliberately open. List the concrete types where you would have named the supertype:
 
 * One handler per concrete type on a `Projection`, a `SnapshotView` or a saga, in place of a single handler on the supertype.
 * `filterFromEventTypes(converter, arrayOf(OrderPlaced::class, PaymentReserved::class))` on the [subscription DSL](/docs/layer-1/subscribing-to-domain-events/).
@@ -136,9 +136,9 @@ Use this when the hierarchy is not yours to seal, or is deliberately open. List 
 * `ExecuteFilter.includeTypes(OrderPlaced.class, PaymentReserved.class)` on an [application service](/docs/layer-1/application-service/#stream-filtering-and-execute-options).
 * `types(OrderPlaced.class, PaymentReserved.class)` on a `DcbCriteriaBuilder`.
 
-## Set an explicit filter
+## Explicit filters
 
-An explicit filter is used instead of deriving one, so nothing is expanded for that declaration and nothing is refused. Where you set it depends on where you declared the types:
+<a id="set-an-explicit-filter" />An explicit filter is used instead of deriving one, so nothing is expanded for that declaration and nothing is refused. Where you set it depends on where you declared the types:
 
 * `Projection`'s builder and `SnapshotView`'s builder both take a `filter(Filter)`.
 * A saga takes [`replacementFilter(Filter)`](/docs/layer-1/saga-correlation/#setting-an-explicit-filter). Its `narrowingFilter(Filter)` doesn't work for this, because a filter is still derived underneath it.
@@ -154,8 +154,8 @@ If you wrote a `CloudEventTypeMapper` that maps a whole hierarchy onto one Cloud
 * A concrete class that is neither final nor sealed is one of the refused declarations, so if you can't change such a class, set an explicit filter.
 * Declaring the concrete types still selects their events. The filter it derives matches the whole hierarchy rather than only the types you listed, because every one of them maps to that same string.
 
-## An empty list of types selects nothing on a query
+## Empty type lists
 
-`DomainEventQueries.query(Collection)` and the other `query(Collection, ..)` overloads return no events for a `null` or empty collection.
+<a id="an-empty-list-of-types-selects-nothing-on-a-query" />`DomainEventQueries.query(Collection)` and the other `query(Collection, ..)` overloads return no events for a `null` or empty collection.
 
 A projection or a `SnapshotView` with no handlers, and `filterFromEventTypes` given no types, do the opposite and match every event.

@@ -73,7 +73,7 @@ For the full design rationale, including the case where an event is handled on o
 
 ## Retained events in a flow saga
 
-A flow saga does not remember its whole history. A [guard](/docs/layer-1/saga-step-conditions/#what-each-callback-reads) or a reaction reads that history through `ReceivedEvents`, which keeps the current step's own events plus the `historyWindow` most recent earlier ones, 100 by default.
+A flow saga does not remember its whole history. A [guard](/docs/layer-1/saga-step-conditions/#callback-visibility) or a reaction reads that history through `ReceivedEvents`, which keeps the current step's own events plus the `historyWindow` most recent earlier ones, 100 by default.
 
 Set it with `FlowSaga.Builder.historyWindow(int events)` in Java or `historyWindow(events)` inside the Kotlin `saga { }` block. Raise it for a guard that counts back further than 100 events, or lower it to trim what a long-running instance persists.
 

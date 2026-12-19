@@ -51,9 +51,9 @@ Each broker also has a Spring Boot starter, `occurrent-broker-rabbitmq-spring-bo
 
 <Dependency artifact="occurrent-broker-api-blocking" />
 
-## Which level to use
+## Choosing a level
 
-You can forward at two levels, and they differ in what is sent to the broker.
+<a id="which-level-to-use" />You can forward at two levels, and they differ in what is sent to the broker.
 
 At the CloudEvent level the stored `CloudEvent` goes to the broker exactly as it was read. [`CloudEventForwarder`](/docs/stores/brokers/#forwarding-events-to-a-broker) publishes it and a [`PushSubscriptionModel`](/docs/layer-0/push-subscription/) consumes it.
 
@@ -108,7 +108,7 @@ Your `CloudEventSink` picks the destination itself while it publishes. It needs 
 
 A `DomainEventSink<E>` has two methods to implement, `publish(E)` and `publish(EventMetadata, E)`. `DomainEventForwarder` calls the second with the `EventMetadata` of the stored event, so write that metadata onto the message there if your consumers read the stream id, version or position.
 
-Nothing else in this section changes when you do this. The forwarder, the checkpoint, and the at-least-once guarantee described under [What's guaranteed](/docs/stores/rabbitmq-and-kafka/#whats-guaranteed) all work the same regardless of whose `CloudEventSink` is on the other end.
+Nothing else in this section changes when you do this. The forwarder, the checkpoint, and the at-least-once guarantee described under [Delivery guarantees](/docs/stores/rabbitmq-and-kafka/#delivery-guarantees) all work the same regardless of whose `CloudEventSink` is on the other end.
 
 ## Destinations and bindings
 
@@ -200,7 +200,7 @@ Building a source starts its background work right away. A RabbitMQ source start
 
 `RabbitMqDomainEventSource<E>` and `KafkaDomainEventSource<E>` hand it to a `DomainEventFeed<E>` instead, which decodes it with your `CloudEventConverter<E>` and delivers a domain event. A projection registered there receives an `OrderPlaced` rather than a `CloudEvent`.
 
-Pick the source that matches the consumer you already have. Both sources read the same message, so a `CloudEventForwarder` publishing through a `CloudEventSink` feeds either one. The [runnable example](/docs/stores/rabbitmq-and-kafka/#a-runnable-example) consumes it both ways.
+Pick the source that matches the consumer you already have. Both sources read the same message, so a `CloudEventForwarder` publishing through a `CloudEventSink` feeds either one. The [runnable example](/docs/stores/rabbitmq-and-kafka/#runnable-example) consumes it both ways.
 
 A domain source stops for good when `acceptOrDeferCloudEvent(..)` throws [`UnreadableLiveFilterException`](/docs/layer-0/push-subscription/#feeding-domain-events-instead-of-cloudevents), without applying its `DeliveryFailurePolicy`. It never acknowledges that message, and on Kafka never commits its offset, so the broker still has it once you fix the filter the projection registered with.
 

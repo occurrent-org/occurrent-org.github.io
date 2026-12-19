@@ -34,7 +34,7 @@ The types are expanded and checked as described in [Deriving the Event Filter](/
 
 If a saga declares a type listed as refused in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/), `build()` throws `IllegalArgumentException` naming the type.
 
-To fix a refused declaration, [seal the hierarchy](/docs/layer-1/deriving-the-event-filter/#seal-the-hierarchy) or [declare the concrete types](/docs/layer-1/deriving-the-event-filter/#declare-the-concrete-event-types). On a saga, declaring the concrete types means one `react` or one `on(...)` per type. Handler lookup falls back through superclasses and interfaces, so you can register one shared method under each concrete type rather than writing a handler per type.
+To fix a refused declaration, [seal the hierarchy](/docs/layer-1/deriving-the-event-filter/#sealed-hierarchies) or [declare the concrete types](/docs/layer-1/deriving-the-event-filter/#concrete-event-types). On a saga, declaring the concrete types means one `react` or one `on(...)` per type. Handler lookup falls back through superclasses and interfaces, so you can register one shared method under each concrete type rather than writing a handler per type.
 
 If your own `CloudEventTypeMapper` maps a whole hierarchy to one CloudEvent type string, sealing the hierarchy and declaring the concrete types both still deliver those events, because the saga subscribes on that string. If a class you need to handle is neither final nor sealed and you can't change it, use `replacementFilter(..)` instead, as [Setting an explicit filter](/docs/layer-1/saga-correlation/#setting-an-explicit-filter) shows.
 
@@ -70,7 +70,7 @@ A saga can also select on more than its declared event types, or subscribe on so
 
 Because a filter is still derived, the hierarchy check from [Declared event types](/docs/layer-1/saga-correlation/#declared-event-types) still runs under a narrowing.
 
-`replacementFilter(Filter)` replaces the derived filter, so the saga subscribes on exactly what you set, whatever the hierarchy below the declared types looks like. Use it when a `CloudEventTypeMapper` of your own maps a whole hierarchy onto one CloudEvent type string, as [Set an explicit filter](/docs/layer-1/deriving-the-event-filter/#set-an-explicit-filter) explains:
+`replacementFilter(Filter)` replaces the derived filter, so the saga subscribes on exactly what you set, whatever the hierarchy below the declared types looks like. Use it when a `CloudEventTypeMapper` of your own maps a whole hierarchy onto one CloudEvent type string, as [Set an explicit filter](/docs/layer-1/deriving-the-event-filter/#explicit-filters) explains:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -118,7 +118,7 @@ A saga that declares no event types and sets no replacement gets a filter that m
 
 On a flow saga, either member can also change what a guard sees. A guard's `onlyIf` reads `ReceivedEvents`, so a filter that excludes an event type changes what `received.none(Rejected.class)` or `received.any(Rejected.class)` answers, and a branch can fire that would not have fired otherwise. Both members can do this. A narrowing removes event types, so `none(...)` can become true too early. A replacement can do the same when it leaves out a type the flow declares.
 
-## Event Metadata
+## Event metadata
 
 `evolve`, `react`, and `onStart` can also see the delivering event's metadata, its stream id and version, the global position, and any CloudEvent extension, through overloads that also take `EventMetadata`. This is the same [`EventMetadata`](/docs/spring-boot/subscription-annotations/#event-metadata) a plain subscription already hands a subscriber. A flow step's `on(...)` branch gets the same for its triggering event:
 
@@ -172,9 +172,9 @@ Every event-only `evolve`, `react`, `onStart`, and flow `on(...)` keeps working 
 
 A saga does not persist metadata itself, only the events it applies to its own state. If a reaction needs to remember something from the metadata beyond the current step, store the value in the saga's own state.
 
-## Effects are data
+## Saga effects
 
-A reaction never performs an effect. It returns a list of `SagaEffect` values and the runner interprets them. There are four:
+<a id="effects-are-data" />A reaction never performs an effect. It returns a list of `SagaEffect` values and the runner interprets them. There are four:
 
 * `issue(command)` hands a command to the dispatcher. It has no routing information, because the command already contains the id of its target.
 * `startTimeout(name, Duration)` arms (or re-arms) a named timer to fire after a relative duration.

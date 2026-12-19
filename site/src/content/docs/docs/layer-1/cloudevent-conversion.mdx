@@ -35,7 +35,7 @@ If your domain model is already using a `CloudEvent` (and not a custom domain ev
 CloudEventConverter<CloudEvent> cloudEventConverter = new GenericCloudEventConverter<>(Function.identity(), Function.identity());
 ```
 
-## XStream CloudEvent Converter<HeadingBadge text="Added in 0.12.0" />
+## XStream CloudEvent converter<HeadingBadge text="Added in 0.12.0" />
 
 This cloud event converter uses [XStream](https://x-stream.github.io/) to convert domain events to cloud events to XML and back. To use it, first depend on this module:
 

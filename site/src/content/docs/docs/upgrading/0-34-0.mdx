@@ -45,7 +45,7 @@ A damaged event is left out of reads without any error:
 
 A MongoDB event store that writes `position` checks for a `position` stored as a string when it starts, and logs a warning that points at the repair. On a store that was never damaged the check adds almost nothing to startup, because it looks for a string `position` in the `position` index and finds none.
 
-That check only finds a damaged `position`. A startup without the warning doesn't rule out the damage described under [what the repair cannot find](/docs/upgrading/0-34-0/#what-the-repair-restores-and-what-it-cannot-find).
+That check only finds a damaged `position`. A startup without the warning doesn't rule out the damage described under [repair coverage](/docs/upgrading/0-34-0/#repair-coverage).
 
 To make the store refuse to start over such an event, set `requireRepairedEvents(true)` on its `EventStoreConfig.Builder`. It's off by default. When it's on, the store refuses to start while any of these is true:
 
@@ -65,7 +65,7 @@ So `requireRepairedEvents(true)` also finds damage the warning can't see:
 * a tag array that is missing or names other tags
 * an event collection renamed without its `_position` collection
 
-A non-DCB event with no `position` field at all is left to `requireBackfilledPosition`, which is [a separate startup check](#what-the-repair-restores-and-what-it-cannot-find).
+A non-DCB event with no `position` field at all is left to `requireBackfilledPosition`, which is [a separate startup check](#repair-coverage).
 
 The Spring Boot starters have no property for `requireRepairedEvents`, so with Spring Boot you define your own `EventStoreConfig` bean to turn it on.
 
@@ -132,9 +132,9 @@ A later run only reports the positions it repaired itself, so keep the range fro
 
 The [repair runbook](https://github.com/johanhaleby/occurrent/blob/main/doc/runbooks/update-event-repair.md) has the full sequence. That includes the queries that tell you whether you're affected, what to do with each event the tool won't fix by itself, and how to replay or reconcile a consumer that skipped a repaired event.
 
-### What the repair restores, and what it cannot find
+### Repair coverage
 
-The repair rebuilds `position` from the string the document still holds. It rebuilds the DCB tag index from the `dcbtags` extension, which is a string and so came through intact:
+<a id="what-the-repair-restores-and-what-it-cannot-find" />The repair rebuilds `position` from the string the document still holds. It rebuilds the DCB tag index from the `dcbtags` extension, which is a string and so came through intact:
 
 * It rebuilds the index whenever the index doesn't hold the tags `dcbtags` lists.
 * It rewrites a `dcbtags` with whitespace around a tag the way an append writes it.

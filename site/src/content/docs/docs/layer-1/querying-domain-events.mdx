@@ -29,7 +29,7 @@ GamePlayed event2 = domainEventQueries.queryOne(Filter.id("d7542cef-ac20-4e74-91
 
 `query(GameStarted.class, GameEnded.class)` and the `Collection` overloads derive a filter from the types you list, as described in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/). If a query names a type listed as refused in that section, the query throws.
 
-Given a `null` or empty collection, these overloads return no events. [An empty list of types selects nothing on a query](/docs/layer-1/deriving-the-event-filter/#an-empty-list-of-types-selects-nothing-on-a-query) says how that differs from a projection.
+Given a `null` or empty collection, these overloads return no events. [Empty type lists](/docs/layer-1/deriving-the-event-filter/#empty-type-lists) says how that differs from a projection.
 
 There are also some Kotlin extensions that you can use to query for a `Sequence` of events instead of a `Stream`:
 
@@ -43,7 +43,7 @@ val event2 = domainEventQueries.queryOne<GamePlayed>(Filter.id("d7542cef-ac20-4e
 
 On MongoDB the returned `Stream` holds an open cursor, so a large history streams instead of being loaded into memory. Close it with try-with-resources or Kotlin's `use`.
 
-## DCB Query DSL
+## DCB query DSL
 
 The Query DSL has a DCB counterpart, `org.occurrent.dsl.dcb.blocking.DcbDomainEventQueries`, that queries by a [`DcbCriteria`](/docs/layer-0/dcb-event-store/#the-dcb-event-store) (event types and tags) instead of a `Filter`, and returns domain events. Depend on `org.occurrent:occurrent-dcb-dsl-blocking` and wrap a regular `DomainEventQueries`. The [Spring Boot starter](/docs/spring-boot/starter/) registers one for you when `occurrent.event-store.capabilities` includes `DCB`, so you normally just inject it.
 

@@ -62,7 +62,9 @@ Leave the `transactionExecutor(...)` call off to run best-effort with no transac
 
 Because it matches entirely in memory, `new SynchronousSubscriptionModel()` refuses a subscription filter on the event `data` payload. To filter on `data`, pass a `DataFieldReader` to the constructor. See [Filtering on payload data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
 
-## Semantics
+## Delivery and threading
+
+<a id="semantics" />
 
 * **Single writer, local only.** A synchronous subscription reacts only to events written through the local application-service instance, on that writer's thread. It does not see events written by another instance or written directly to the `EventStore`. For cluster-wide reaction, use an asynchronous subscription.
 * **No replay or catch-up.** There is no checkpoint, resume, or catch-up. A synchronous subscription reacts only to the events handed to it here and now.
@@ -70,7 +72,7 @@ Because it matches entirely in memory, `new SynchronousSubscriptionModel()` refu
 * **Extra read per write.** Enabling synchronous subscriptions adds one read per event-producing write, to recover the global `position` for the handler. The extra read happens only while at least one synchronous subscription is registered. An application that declares none does exactly what it did before, with no extra read.
 * **Reentrancy and latency.** The handler runs on the writer thread, inside the transaction when there is one, so a handler that calls `execute` again re-enters on the same thread, and a slow handler directly increases write latency and lock-hold time. Keep synchronous handlers small, and do not let one issue a command that re-triggers itself.
 
-## Life-cycle<HeadingBadge text="Added in 0.32.0" />
+## Life cycle<HeadingBadge text="Added in 0.32.0" />
 
 Like every other subscription model, a `SynchronousSubscriptionModel` can be stopped, started, paused per subscription, cancelled and shut down. Pausing or stopping a synchronous subscription loses the events written meanwhile, because nothing replays them.
 

@@ -13,9 +13,9 @@ The [Spring Boot starter](/docs/spring-boot/starter/) wires the layer 0 and laye
 
 ## Subscriptions
 
-### How the subscription model is built
+### Subscription model construction
 
-The MongoDB starter builds the subscription model in layers, innermost first:
+<a id="how-the-subscription-model-is-built" />The MongoDB starter builds the subscription model in layers, innermost first:
 
 1. A `SpringMongoSubscriptionModel`.
 2. A `DurableSubscriptionModel` around it.
@@ -33,9 +33,9 @@ The reactive starter builds a durable model over a catch-up model for a store th
 
 Automatic restart when the oplog no longer has a subscription's history is off when you create a MongoDB subscription model yourself, see [Restart Subscription when Oplog Lost](/docs/layer-0/blocking-subscription-models/#restart-subscription-when-oplog-lost). The starter turns it on, for both the blocking and the reactive model. Set `occurrent.subscription.mongodb.restart-on-change-stream-history-lost=false` to turn it off there.
 
-### Starting when no start position can be recorded
+### Unrecordable start positions
 
-A durable subscription that can't record its start position is refused, see [Durable Subscriptions](/docs/layer-0/durable-subscriptions/). To start it anyway, set `occurrent.subscription.start-when-no-start-position-can-be-recorded=true`, which sets `startWhenNoStartPositionCanBeRecorded(true)` on the blocking and the reactive durable model the starter builds.
+<a id="starting-when-no-start-position-can-be-recorded" />A durable subscription that can't record its start position is refused, see [Durable Subscriptions](/docs/layer-0/durable-subscriptions/). To start it anyway, set `occurrent.subscription.start-when-no-start-position-can-be-recorded=true`, which sets `startWhenNoStartPositionCanBeRecorded(true)` on the blocking and the reactive durable model the starter builds.
 
 ### Catch-up subscriptions
 
@@ -70,7 +70,7 @@ That check belongs to the blocking stack only and has no reactor equivalent. `Re
 
 ### Recording appends during a catch-up
 
-When a subscription model's [`listenForCatchup`](/docs/layer-0/subscription-life-cycle/) returns `false`, the starter polls `isCatchingUp` instead, for each projection with [`recordAppliedAppends = true`](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection). A catch-up that starts and finishes between two polls goes unnoticed, as [`@Projection`](/docs/spring-boot/projection-annotation/#what-a-true-answer-means-and-what-it-doesnt) describes.
+When a subscription model's [`listenForCatchup`](/docs/layer-0/subscription-life-cycle/) returns `false`, the starter polls `isCatchingUp` instead, for each projection with [`recordAppliedAppends = true`](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection). A catch-up that starts and finishes between two polls goes unnoticed, as [`@Projection`](/docs/spring-boot/projection-annotation/#meaning-of-a-true-answer) describes.
 
 ## Synchronous subscriptions
 

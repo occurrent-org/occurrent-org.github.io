@@ -12,13 +12,13 @@ import { TabItem, Tabs } from "@astrojs/starlight/components";
 Each of the three MongoDB event stores below has its own section. [Choosing an event store](/docs/stores/choosing-an-event-store/#mongodb) describes the MongoDB schema they share.
 ## EventStore with MongoDB Native Driver
 
-## What is it?
+## Overview
 
-An EventStore implementation that uses the "native" Java MongoDB synchronous driver (see the [MongoDB Java driver](https://docs.mongodb.com/drivers/java)) to read and write [CloudEvents](https://cloudevents.io/) to MongoDB.
+<a id="what-is-it" />An EventStore implementation that uses the "native" Java MongoDB synchronous driver (see the [MongoDB Java driver](https://docs.mongodb.com/drivers/java)) to read and write [CloudEvents](https://cloudevents.io/) to MongoDB.
 
-## When to use?
+## Use cases
 
-Use when you don't need Spring support and want to use MongoDB as the underlying datastore.
+<a id="when-to-use" />Use when you don't need Spring support and want to use MongoDB as the underlying datastore.
 
 ## Dependencies
 
@@ -128,13 +128,13 @@ Now you can start reading and writing events to the EventStore:
 
 ## EventStore with Spring MongoTemplate (Blocking)
 
-## What is it?
+## Overview
 
-An implementation that uses Spring's [MongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/MongoTemplate.html) to read and write events to/from MongoDB.
+<a id="what-is-it-1" />An implementation that uses Spring's [MongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/MongoTemplate.html) to read and write events to/from MongoDB.
 
-## When to use?
+## Use cases
 
-If you're already using Spring and you don't need reactive support then this is a good choice. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
+<a id="when-to-use-1" />If you're already using Spring and you don't need reactive support then this is a good choice. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
 
 ## Dependencies
 
@@ -260,13 +260,13 @@ Now you can start reading and writing events to the EventStore:
 
 ## EventStore with Spring ReactiveMongoTemplate (Reactive)
 
-## What is it?
+## Overview
 
-An implementation that uses Spring's [ReactiveMongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/ReactiveMongoTemplate.html) to read and write events to/from MongoDB.
+<a id="what-is-it-2" />An implementation that uses Spring's [ReactiveMongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/ReactiveMongoTemplate.html) to read and write events to/from MongoDB.
 
-## When to use?
+## Use cases
 
-If you're already using Spring and want to use the reactive driver ([project reactor](https://projectreactor.io/)) then this is a good choice. It uses the `ReactiveMongoTemplate` to write events to MongoDB. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
+<a id="when-to-use-2" />If you're already using Spring and want to use the reactive driver ([project reactor](https://projectreactor.io/)) then this is a good choice. It uses the `ReactiveMongoTemplate` to write events to MongoDB. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
 
 ## Dependencies
 

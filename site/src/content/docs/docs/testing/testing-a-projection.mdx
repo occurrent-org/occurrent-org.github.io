@@ -37,9 +37,9 @@ A projection's `view()` returns its fold as a `View`, so the smallest test calls
 
 Also test an event type the projection doesn't handle. The state should come back unchanged, and a fold that resets it instead would pass every other test.
 
-## Into a store
+## Projecting into a store
 
-Above that level, run the projection through a `ProjectionRunner` into a repository and assert what the repository holds. The subscription is asynchronous, so the assertion waits:
+<a id="into-a-store" />Above that level, run the projection through a `ProjectionRunner` into a repository and assert what the repository holds. The subscription is asynchronous, so the assertion waits:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -71,9 +71,9 @@ Above that level, run the projection through a `ProjectionRunner` into a reposit
 
 `currentName()` and `nameDefined(...)` are local test factories over your own projection and event types, not part of Occurrent. The snippets on this page come from `DocumentedProjectionTest` and `DocumentedProjectionKotlinTest` in `dsl/projection-dsl/blocking/src/test`, which run in CI, so you can read the full setup there.
 
-## Read after write, for a synchronous projection
+## Synchronous projections
 
-A projection in `SYNCHRONOUS` mode updates its read model inside `execute(...)`, so the test that proves it has no waiting at all. Register the projection against the [synchronous subscription model](/docs/layer-1/synchronous-subscriptions/) (`synchronousSubscriptions` below) and read the store on the line after the write:
+<a id="read-after-write-for-a-synchronous-projection" />A projection in `SYNCHRONOUS` mode updates its read model inside `execute(...)`, so the test that proves it has no waiting at all. Register the projection against the [synchronous subscription model](/docs/layer-1/synchronous-subscriptions/) (`synchronousSubscriptions` below) and read the store on the line after the write:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -101,9 +101,9 @@ A projection in `SYNCHRONOUS` mode updates its read model inside `execute(...)`,
 
 Adding `await` here would hide the bug you are testing for, because a waiting assertion passes whether the update was synchronous or merely fast.
 
-## Fed from a broker, without a broker
+## Push-fed projections
 
-A projection fed from RabbitMQ or Kafka is driven by `acceptOrDefer(...)`, and your test can call that itself. Register against the `PushSubscriptionModel`, then call `acceptOrDefer(...)` with the events a `RabbitMqCloudEventSource` or `KafkaCloudEventSource` would have passed it. No broker, no container:
+<a id="fed-from-a-broker-without-a-broker" />A projection fed from RabbitMQ or Kafka is driven by `acceptOrDefer(...)`, and your test can call that itself. Register against the `PushSubscriptionModel`, then call `acceptOrDefer(...)` with the events a `RabbitMqCloudEventSource` or `KafkaCloudEventSource` would have passed it. No broker, no container:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">

@@ -238,11 +238,11 @@ A pure test of one event's own contents that should combine or count belongs in 
    A supertype next to one of its subtypes stays legal, since `allOf(event<BaseEvent>(), event<A>())` is a reasonable way to ask for one `A` plus one event of any kind. So do two predicates over the same type, since nothing can tell a copied predicate from a genuinely different test. `anyOf` allows a repeated alternative, because it is satisfied by exactly what it asks for.
 5. A predicate has to answer the same way every time it is handed the same event. The same event is passed to the predicate more than once, because a step counts its kept events again on every delivery and a replay works through all of them from the start. A predicate that reads the clock, a random source, mutable state or a remote service can answer differently the second time, which makes a replay reach a different outcome than the original run. It's important to keep in mind that nothing checks this for you.
 
-## What each callback reads
+## Callback visibility
 
-A condition branch's reaction, a guard's `onlyIf` and a `timeout`'s reaction all read `ReceivedEvents`, and they do not all read the same events.
+<a id="what-each-callback-reads" />A condition branch's reaction, a guard's `onlyIf` and a `timeout`'s reaction all read `ReceivedEvents`, and they do not all read the same events.
 
-A condition branch's reaction reads the events that arrived after the saga entered the step, not everything the instance has ever received. Those are the same events the branch's condition was checked against, so `received.count<T>()` in the reaction agrees with the count that fired the branch. [What a reaction reads](/docs/layer-1/sagas/#what-a-reaction-reads) lists the accessors.
+A condition branch's reaction reads the events that arrived after the saga entered the step, not everything the instance has ever received. Those are the same events the branch's condition was checked against, so `received.count<T>()` in the reaction agrees with the count that fired the branch. [What a reaction reads](/docs/layer-1/sagas/#reaction-parameters-and-receivedevents) lists the accessors.
 
 So `received.count<T>()` and `received.none<T>()` inside such a reaction answer for this step alone. In the example below, `awaiting-decision` follows a `triage` step, and its reaction asks whether any further changes were requested while it was waiting. The `ChangesRequested` that got the saga out of `triage` is not one of `awaiting-decision`'s events, so `none` stays true unless another one arrives during `awaiting-decision` itself:
 

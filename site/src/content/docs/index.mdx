@@ -57,9 +57,9 @@ Write your domain as a pure function from past events to new events. The applica
 
 <div class="landing-section">
 
-## Stream or Dynamic Consistency Boundary (DCB), the same event store and domain model
+## Streams and DCB
 
-Instead of one `handle` function, a [decider](/docs/overview/deciders/) splits the domain into `decide` (command to events) and `evolve` (event to state). `DeciderApplicationService` and `DcbDeciderApplicationService` run it against the same event store, a single store with stream and [Dynamic Consistency Boundary (DCB)](/docs/layer-0/dcb-event-store/) capabilities. The `decide` and `evolve` functions are identical in both. A DCB decider only adds the consistency boundary the command reads and the tags for the events it writes, so a rule can span more than one entity without a shared stream.
+<a id="stream-or-dynamic-consistency-boundary-dcb-the-same-event-store-and-domain-model" />Instead of one `handle` function, a [decider](/docs/overview/deciders/) splits the domain into `decide` (command to events) and `evolve` (event to state). `DeciderApplicationService` and `DcbDeciderApplicationService` run it against the same event store, a single store with stream and [Dynamic Consistency Boundary (DCB)](/docs/layer-0/dcb-event-store/) capabilities. The `decide` and `evolve` functions are identical in both. A DCB decider only adds the consistency boundary the command reads and the tags for the events it writes, so a rule can span more than one entity without a shared stream.
 
 <div class="landing-compare">
 <div>
@@ -124,9 +124,9 @@ Instead of one `handle` function, a [decider](/docs/overview/deciders/) splits t
 
 <div class="landing-section">
 
-## Pick the layer you need
+## Layers
 
-Occurrent is built in [layers](/docs/overview/layers/). Each one is built from the one below it, and you can use any of them directly, even different ones in the same application.
+<a id="pick-the-layer-you-need" />Occurrent is built in [layers](/docs/overview/layers/). Each one is built from the one below it, and you can use any of them directly, even different ones in the same application.
 
 <CardGrid>
   <LinkCard title="Layer 0: CloudEvents" href="/docs/layer-0/" description="An event store and subscriptions that read and write CloudEvents. Full control over how events are stored, for infrastructure such as a forwarder or an audit log." />
