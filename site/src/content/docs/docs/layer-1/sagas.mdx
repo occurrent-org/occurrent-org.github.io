@@ -223,7 +223,7 @@ on<PaymentReserved>(then = end) {
 }
 ```
 
-Kotlin's `when` expression works the same way as the `if` above. Every branch must end on a command or on `nothing`.
+Kotlin's `when` expression works the same way as the `if` above. Every branch must end on a command or on `nothing`. Issuing no command is an outcome in its own right rather than an omission, which is what the word is for.
 
 ```kotlin
 on<PaymentReserved>(then = end) {

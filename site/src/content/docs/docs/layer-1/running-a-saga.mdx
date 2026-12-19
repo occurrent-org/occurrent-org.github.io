@@ -61,7 +61,7 @@ The store's type parameter follows the saga's state, so it is `SagaStateStore<Or
 
 Unlike a read-model store it supports a compare-and-set save, because an event and a timer can touch the same instance concurrently. The runner detects a lost update and retries instead of overwriting.
 
-Timers live in the same stored envelope as the state, so there is no external scheduler to run. A timer poller inside the runner periodically reads instances with a due timer and handles them the same way it handles a live event. A timer fires up to one poll interval late.
+Timers live in the same stored envelope as the state, so there is no external scheduler to run. A timer poller inside the runner periodically reads instances with a due timer and handles them the same way it handles a live event. That means no deadline or JobRunr infrastructure to run. The cost is that a timer fires up to one poll interval late, which does not matter at the minutes-to-days timescale sagas work on.
 
 Building a `SpringMongoSagaStateStore` by hand for a flow saga means passing the application's `CloudEventConverter` alongside the state type. That converter is what lets the store serialize a `FlowState`'s retained events by their stable CloudEvent type rather than a Java class name. Passing `null`, or using a constructor that takes no converter, throws `IllegalArgumentException` rather than falling back to Java class names, which stop matching once an event class moves to another package. A core saga has no such requirement, since it serializes with the application's own `MongoConverter`.
 

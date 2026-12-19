@@ -97,7 +97,7 @@ When an instance is quarantined, this happens:
 * Nothing is deleted. The events stay in the event store, and the instance's state stays in the state store.
 * Nothing resumes it. Fixing what made it fail doesn't release it, and deleting it with `SagaStateStore.delete(sagaId)` is the only way out. Whatever business process the instance was running then has to be finished outside the saga.
 
-Before an instance is quarantined, or when quarantine is off, The [delivery contract](/docs/layer-1/saga-delivery/#delivery-contract) says which other events wait behind the failing one.
+Before an instance is quarantined, or when quarantine is off, the [delivery contract](/docs/layer-1/saga-delivery/#delivery-contract) says which other events wait behind the failing one.
 
 This lists the quarantined instances of a saga and what each one stopped on:
 

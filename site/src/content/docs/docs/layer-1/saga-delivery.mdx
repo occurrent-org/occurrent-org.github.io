@@ -69,7 +69,7 @@ A failing timer stays armed, so once its reaction stops failing a later poll fir
 
 Because commands are dispatched before the save and a lost compare-and-set retries the step, a single input can also re-dispatch its whole command list several times, up to the configured `maxCasAttempts`. A receiver can see the same command several times in a row, not just twice.
 
-For the full design rationale, including the case where an event is handled on one node at the same moment as a timeout fires on another, and the deferred outbox that would make dispatch exactly-once, see [ADR 0063](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0063-saga-dsl.md). The complete, runnable [order-fulfillment example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/saga/order-fulfillment) wires up both DSLs through `SagaRunner`, with both styles of dispatcher.
+For the full design rationale, including the case where an event is handled on one node at the same moment as a timeout fires on another, and the outbox that would make dispatch exactly-once, see [ADR 0063](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0063-saga-dsl.md). The complete, runnable [order-fulfillment example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/saga/order-fulfillment) wires up both DSLs through `SagaRunner`, with both styles of dispatcher.
 
 ## Retained events in a flow saga
 
@@ -146,7 +146,7 @@ The lease removes the extra queries. It does not change the case where an event 
 
 ## Side effects and compensation
 
-A reaction that needs to reach the outside world issues a command, for example `NotifyWarehouse(orderId)`, and points it at a dispatcher that makes the call. That is the only way a saga touches the outside world. There is no "call this API" effect, so a third-party call, whether it runs mid-process or as the last thing a completed saga does, is a command like any other. The reaction performs nothing itself, and its output is data.
+A reaction that needs to reach the outside world issues a command, for example `NotifyWarehouse(orderId)`, and points it at a dispatcher that makes the call. That is the only way a saga touches the outside world. There is deliberately no "call this API" effect, so a third-party call, whether it runs mid-process or as the last thing a completed saga does, is a command like any other. That keeps `react` a pure function, since the reaction performs nothing itself and its output is data.
 
 With ordinary command types you can test that output with equality assertions. With [`Invocation`](/docs/layer-1/running-a-saga/#sagas-without-command-types) you check what the command does instead, since a lambda has no value equality.
 
@@ -176,7 +176,7 @@ Compensation works the same way. A saga compensates by issuing another command, 
 
 Both branches issue the same forward-moving `CancelOrder` compensation for the `ReservePayment` issued when the step started, whichever failure mode gets there first.
 
-Command dispatch is at-least-once, so a compensating or external command can arrive twice, as the [delivery contract](/docs/layer-1/saga-delivery/#delivery-contract) describes. An `ApplicationService`-backed target handles that, because it replays the stream and the target's own invariants reject the duplicate. A raw third-party call does not. When a command triggers a non-idempotent external effect such as an email, a payment capture, or a partner request, give it a stable id derived from the saga and the triggering event, and dedupe at that boundary. [ADR 0063](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0063-saga-dsl.md) describes an outbox that would make dispatch exactly-once.
+Command dispatch is at-least-once, so a compensating or external command can arrive twice, as the [delivery contract](/docs/layer-1/saga-delivery/#delivery-contract) describes. An `ApplicationService`-backed target handles that, because it replays the stream and the target's own invariants reject the duplicate. A raw third-party call does not. When a command triggers a non-idempotent external effect such as an email, a payment capture, or a partner request, give it a stable id derived from the saga and the triggering event, and dedupe at that boundary. ADR 0063 describes an outbox, not built, that would make dispatch exactly-once.
 
 :::tip[Using Spring Boot?]
 The starter makes the timer poller poll only on the instance that holds the lease, and `occurrent.saga.timer-poll-interval` sets its interval. See [Several instances of a @Saga](/docs/spring-boot/saga-annotation/#several-instances-of-a-saga).

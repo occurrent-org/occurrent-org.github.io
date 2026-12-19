@@ -100,7 +100,7 @@ Setting a replacement switches off the hierarchy check for every event type the 
 
 The check belongs to `Saga.Builder`, `FlowSaga.Builder` and `Saga.create(...)` alone. A saga you implement directly, without a builder or the factory, never runs it at any `eventTypes()`. If a declared type's concrete types cannot all be found, that saga subscribes on a filter that misses events its own handlers would take. Declare the concrete types there, the same thing a builder would otherwise have insisted on.
 
-`Saga.create(...)` takes a replacement but not a narrowing, since the saga it returns is an anonymous implementation with nothing left to set afterwards. Implement `Saga` yourself for a narrowing.
+`Saga.create(...)` takes a replacement but not a narrowing, since the saga it returns is an anonymous implementation with nothing left to set afterwards. Implement `Saga` yourself for a narrowing, the same route the factory's own javadoc sends you down for `onStart` and `isTerminal`.
 
 Neither member checks the condition you give it. Make sure it admits:
 

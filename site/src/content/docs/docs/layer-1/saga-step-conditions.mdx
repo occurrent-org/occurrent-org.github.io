@@ -232,7 +232,7 @@ A pure test of one event's own contents that should combine or count belongs in 
 
 1. Entering a step starts its events over from empty, and a `transitionTo` naming the step the saga is already in enters it again like any other target. So an `on<T>` branch that loops back on itself puts every condition declared next to it back to zero, however many matching events they had counted by then.
 2. A condition on the first step that names the start event's own type only counts events arriving after the start. The start event is what enters that step, so it never also counts towards it, and a condition built from the start type never fires on the delivery that created the instance.
-3. A condition cannot test for absence, and there is no negation to build such a test from. Use the step's `timeout` to say that an event did not arrive in time.
+3. A condition cannot test for absence, and there is no negation to build such a test from. `event(...)` only asks whether enough matching events have arrived, so a condition only gets closer to being satisfied as events arrive, never further away, and that is what lets it be checked afresh on each event. Use the step's `timeout` to say that an event did not arrive in time.
 4. `allOf` refuses two children that one event can satisfy at once. When the same `event(...)` appears under more than one child, `allOf(...)` throws `IllegalArgumentException` naming the type they share, and since a saga is normally declared at startup, that happens there rather than on a delivery. `allOf(event<A>(2), event<A>(3))` reads as five events and would be satisfied by three, and `allOf(event<A>(), anyOf(event<A>(), event<B>()))` reads as two and would be satisfied by one `A`. Ask for a single `event(type, count)` with the total instead.
 
    A supertype next to one of its subtypes stays legal, since `allOf(event<BaseEvent>(), event<A>())` is a reasonable way to ask for one `A` plus one event of any kind. So do two predicates over the same type, since nothing can tell a copied predicate from a genuinely different test. `anyOf` allows a repeated alternative, because it is satisfied by exactly what it asks for.
@@ -330,7 +330,7 @@ Once you set a cap, a step can no longer count its events over again, because th
 
 A step with a cap still completes on the same event it would have completed on without one.
 
-A cap does change what a guard, a condition branch's reaction and a `timeout` can read, because they see only the events the instance still has. A guard that counts `PaymentFailed` across a self-looping step needs its threshold to fit inside `stepWindow`.
+A cap does change what a guard, a condition branch's reaction and a `timeout` can read, because they see only the events the instance still has. A guard that counts `PaymentFailed` across a self-looping step needs its threshold to fit inside `stepWindow`, the same requirement [`historyWindow`](/docs/layer-1/saga-delivery/#retained-events-in-a-flow-saga) has for a guard that counts back across steps.
 
 `historyWindow` is a separate limit on how many of an earlier step's events an instance keeps after moving on. [Retained events in a flow saga](/docs/layer-1/saga-delivery/#retained-events-in-a-flow-saga) describes it.
 
