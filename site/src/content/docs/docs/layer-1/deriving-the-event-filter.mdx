@@ -9,7 +9,7 @@ addedIn: "0.34.0"
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-A projection, a snapshot view, a saga, a subscription and a query all say which event types they handle, and Occurrent turns that list into the filter that selects events for them. An application service's `ExecuteFilter` and a `DcbCriteriaBuilder` criterion name event types the same way. There is no separate list of subscribed types to keep in sync with the handlers.
+A projection, a `SnapshotView`, a saga, a subscription and a query all say which event types they handle, and Occurrent turns that list into the filter that selects events for them. An application service's `ExecuteFilter` and a `DcbCriteriaBuilder` criterion name event types the same way. There is no separate list of subscribed types to keep in sync with the handlers.
 
 A sealed type is expanded into every concrete type it permits, all the way down, so it selects more than the type you named. A projection with one handler on a sealed `OrderEvent` asks for `OrderEvent`, `OrderPlaced` and `PaymentReserved`, and receives the concrete events stored under that hierarchy:
 
@@ -48,7 +48,7 @@ A sealed type is expanded into every concrete type it permits, all the way down,
   </TabItem>
 </Tabs>
 
-When Occurrent can't find the concrete types, it refuses the declaration with an `IllegalArgumentException` that names the type. That happens for these declared types:
+When Occurrent can't find the concrete types, it throws an `IllegalArgumentException` and the message contains the type name. That is a refused declaration, and it happens for these declared types:
 
 | Declared type | Java | Kotlin |
 | - | - | - |
@@ -63,9 +63,9 @@ A final class is accepted, and so is a sealed type whose subtypes are all sealed
 
 A `sealed class` you can instantiate is accepted too. Its filter names the class itself as well as every type it permits.
 
-Enums are accepted as well, including ones whose constants have bodies, and so is a sealed interface that permits an enum. A constant with a body is stored under its own class, `PaymentEvent$Reserved` for example, while a constant without one is stored under the enum class itself. Decide whether a constant has a body before you have events in the store.
+Enums are accepted as well, including ones whose constants have bodies, and so is a sealed interface that permits an enum. A constant with a body is stored under its own class, `PaymentEvent$Reserved` for example, while a constant without one is stored under the enum class itself. Decide whether a constant has a body before you have events in the store. Adding or removing a constant's body later changes the type it is stored under, so events stored before the change no longer match.
 
-A refusal is thrown when the filter is derived, and each place derives it at a different moment. None of them waits until an event is delivered.
+The exception is thrown when the filter is derived, and each place derives it at a different moment. None of them waits until an event is delivered.
 
 | Where you declared the types | Where a refusal is thrown |
 | - | - |
@@ -81,11 +81,14 @@ A refusal is thrown when the filter is derived, and each place derives it at a d
 | `ExecuteFilter.type(..)` or `includeTypes(..)`, and Kotlin's `ExecuteFilters` equivalents | each application service `execute(..)` call given that filter |
 | `DcbCriteriaBuilder.type(..)` or `types(..)` | that call |
 
-`ExecuteFilter.excludeTypes(..)` excludes more instead of refusing, because excluding a supertype has to exclude everything under it. It excludes the declared type and every concrete type it can find below it by following `permits` clauses. A type it can't reach that way stays in the read.
+`ExecuteFilter.excludeTypes(..)` excludes more than the declared type, because excluding a supertype has to exclude everything under it:
 
-`excludeTypes(..)` refuses an array or a primitive type. It also refuses an interface or a non-sealed abstract class with nothing concrete found below it, since no event is stored under that type's own name with the mappers Occurrent ships.
-
-`excludeTypes(..)` doesn't refuse a sealed type that permits an interface or abstract class that is not sealed. With `ReflectionCloudEventTypeMapper` it excludes nothing below that interface or abstract class, so seal the hierarchy or exclude the concrete types.
+| Declared type | What `excludeTypes(..)` does |
+| - | - |
+| A sealed type | Excludes the declared type and every concrete type it can find below it by following `permits` clauses. A type it can't reach that way stays in the read. |
+| An array or a primitive type | Refuses it. |
+| An interface or a non-sealed abstract class with nothing concrete found below it | Refuses it, since no event is stored under that type's own name with the mappers Occurrent ships. |
+| A sealed type that permits an interface or abstract class that is not sealed | Doesn't refuse it. With `ReflectionCloudEventTypeMapper` it excludes nothing below that interface or abstract class, so seal the hierarchy or exclude the concrete types. |
 
 A `DcbCriteriaBuilder` seeded with a boundary that excludes types can fail in one more way. A sealed type passed to `type(..)` or `types(..)` expands to its concrete types, and when one of them is a type the boundary excludes, the call throws `IllegalArgumentException` saying types and excluded types cannot overlap.
 
@@ -153,6 +156,6 @@ If you wrote a `CloudEventTypeMapper` that maps a whole hierarchy onto one Cloud
 
 ## An empty list of types selects nothing on a query
 
-`DomainEventQueries.query(Collection)` and its sibling overloads return no events for a `null` or empty collection.
+`DomainEventQueries.query(Collection)` and the other `query(Collection, ..)` overloads return no events for a `null` or empty collection.
 
 A projection or a `SnapshotView` with no handlers, and `filterFromEventTypes` given no types, do the opposite and match every event.

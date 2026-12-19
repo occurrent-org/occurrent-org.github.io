@@ -15,14 +15,21 @@ Occurrent provides a generic application service that is a good starting point f
 
 <Dependency artifact="occurrent-application-service-blocking" />
 
-This module provides an interface, `org.occurrent.application.service.blocking.ApplicationService`, and a default implementation, `org.occurrent.application.service.blocking.generic.GenericApplicationService`. The `GenericApplicationService` takes an `EventStore` and a `org.occurrent.application.converter.CloudEventConverter` implementation as parameters. The latter is used to convert domain events to and from cloud events when loaded/written to the event store. There's a default implementation that you _may_ decide to use called, `org.occurrent.application.converter.implementation.GenericCloudEventConverter` available in the `org.occurrent:occurrent-cloudevent-converter-generic` module. You can see an example in the [next](/docs/layer-1/application-service/#using-the-application-service) section.
+This module provides an interface, `org.occurrent.application.service.blocking.ApplicationService`, and a default implementation, `org.occurrent.application.service.blocking.generic.GenericApplicationService`. The `GenericApplicationService` takes an `EventStore` and a `org.occurrent.application.converter.CloudEventConverter` implementation as parameters.
 
-As of version 0.11.0, the `GenericApplicationService` also takes a [RetryStrategy](/docs/stores/retry/) as an optional third parameter.\
-By default, the retry strategy uses exponential backoff starting with 100 ms and progressively go up to max 2 seconds wait time between each retry, if a `WriteConditionNotFulfilledException` is caught (see [write condition](/docs/layer-0/write-conditions/) docs). It will, again by default, only retry 5 times before giving up, rethrowing the original exception. You can override the default strategy by calling `new GenericApplicationService(eventStore, cloudEventConverter, retryStrategy)`. Use `new GenericApplicationService(eventStore, cloudEventConverter, RetryStrategy.none())` to disable retry. This is also useful if you want to use another retry library.
+The `CloudEventConverter` converts domain events to and from CloudEvents when they're read from or written to the event store. You can use `org.occurrent.application.converter.implementation.GenericCloudEventConverter`, which is in the `org.occurrent:occurrent-cloudevent-converter-generic` module. See [Using the application service](/docs/layer-1/application-service/#using-the-application-service) for an example.
 
-That retry runs wherever `execute` runs, so if you wrap the call in your own `@Transactional` it retries inside your transaction, where it cannot succeed. See [Retry and Transactions](/docs/stores/retry/#retry-and-transactions).
+Since 0.11.0, `GenericApplicationService` takes an optional third parameter, a [RetryStrategy](/docs/stores/retry/). By default:
 
-## Using the Application Service
+- It retries when a `WriteConditionNotFulfilledException` is thrown (see [write conditions](/docs/layer-0/write-conditions/)).
+- The wait between retries starts at 100 ms and goes up exponentially to 2 seconds.
+- It retries 5 times, then rethrows the original exception.
+
+Pass your own strategy with `new GenericApplicationService(eventStore, cloudEventConverter, retryStrategy)`. Use `RetryStrategy.none()` to disable retry, which is also useful if you want to use another retry library.
+
+The retry runs wherever the `execute` method runs (shown below), so if you wrap the call in your own `@Transactional` it retries inside your transaction, where it cannot succeed. See [Retry and Transactions](/docs/stores/retry/#retry-and-transactions).
+
+## Using the application service
 
 Now you can instantiate the (blocking) `GenericApplicationService`:
 
@@ -44,10 +51,8 @@ Now you can instantiate the (blocking) `GenericApplicationService`:
   </TabItem>
 </Tabs>
 
-You're now ready to use the generic application service in your application.
-
 :::note
-If you're using [Deciders](/docs/overview/deciders/) then refer to the docs [here](/docs/overview/deciders/#using-an-applicationservice-with-deciders).
+If you're using [Deciders](/docs/overview/deciders/), see [Using an ApplicationService with Deciders](/docs/overview/deciders/#using-an-applicationservice-with-deciders).
 :::
 
 As an example let's say you have a domain model with a method defined like this:
@@ -78,9 +83,43 @@ You can call it using the application service:
   </TabItem>
 </Tabs>
 
-For more control over a call, for example to read only some of the events in the stream or to run a side effect after the write, pass `ExecuteOptions`. The next sections describe both.
+For more control over a call, for example to read only some of the events in the stream or to run a side effect after the write, pass `ExecuteOptions`. The next section describes both.
 
-## An Application Service over CloudEvents
+## Stream filtering and execute options
+
+`org.occurrent.application.service.blocking.ExecuteOptions` configures a single `execute` call. It says which events to read before your domain function runs, which [synchronous side effects](/docs/layer-1/application-service-side-effects/) to run after a successful write, or both:
+
+<Tabs syncKey="lang">
+  <TabItem label="Java">
+    ```java
+    WriteResult result = applicationService.execute(
+            gameId,
+            ExecuteOptions.<DomainEvent>options()
+                    .filter(ExecuteFilter.type(GameWasStarted.class)),
+            events -> WordGuessingGame.guessWord(events, guess)
+    );
+    ```
+  </TabItem>
+
+  <TabItem label="Kotlin">
+    ```kotlin
+    val result = applicationService.execute(
+        gameId,
+        filter(ExecuteFilters.type<GameWasStarted>())
+    ) { events ->
+        WordGuessingGame.guessWord(events, guess)
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+The typed filter resolves the event class to its cloud event type using the `CloudEventTypeMapper` inside your `CloudEventConverter`, which maps classes to CloudEvent type strings, so it keeps working even if you map event types to custom names. You can still pass a raw `StreamReadFilter` to `filter(...)` when you want to filter on an explicit type string or on other attributes.
+
+<a id="when-not-to-use-filtering" />Filtering only makes the read smaller. Don't filter away events that are needed to enforce invariants, rebuild state correctly, or make valid domain decisions. If the command depends on the whole stream, read the whole stream.
+
+For which event stores support filtered reads, the filtering semantics, and examples that use the `EventStore` directly, see [Stream Filtering](/docs/layer-0/stream-filtering/).
+
+## An application service over CloudEvents
 
 An application service is a piece of code that loads the events of a stream from the event store, applies them to the domain model and writes the events the model returns. Because reading a stream that doesn't exist returns an empty `EventStream` with version `0`, one application service handles both creating a stream and adding to it. Consider this domain model:
 
@@ -206,37 +245,3 @@ The same service starts a new game and adds a guess to it:
 </Tabs>
 
 With this style there is less need for explicit commands and command handlers, since the application service is a kind of command handler. You can use partial application to shorten the calls. You can also compose several calls to the domain model with ordinary function composition. For example, you can start a game and let the player make a first guess from a single request to a REST API, without changing the domain model.
-
-## Stream Filtering and Execute Options
-
-`org.occurrent.application.service.blocking.ExecuteOptions` configures a single `execute` call. It says which events to read before your domain function runs, which [synchronous side effects](/docs/layer-1/application-service-side-effects/) to run after a successful write, or both:
-
-<Tabs syncKey="lang">
-  <TabItem label="Java">
-    ```java
-    WriteResult result = applicationService.execute(
-            gameId,
-            ExecuteOptions.<DomainEvent>options()
-                    .filter(ExecuteFilter.type(GameWasStarted.class)),
-            events -> WordGuessingGame.guessWord(events, guess)
-    );
-    ```
-  </TabItem>
-
-  <TabItem label="Kotlin">
-    ```kotlin
-    val result = applicationService.execute(
-        gameId,
-        filter(ExecuteFilters.type<GameWasStarted>())
-    ) { events ->
-        WordGuessingGame.guessWord(events, guess)
-    }
-    ```
-  </TabItem>
-</Tabs>
-
-The typed filter resolves the event class to its cloud event type using the application service's configured type mapper, so it keeps working even if you map event types to custom names. You can still pass a raw `StreamReadFilter` to `filter(...)` when you want to filter on an explicit type string or on other attributes.
-
-<a id="when-not-to-use-filtering" />Filtering is a read optimization, not a correctness feature. Don't filter away events that are needed to enforce invariants, rebuild state correctly, or make valid domain decisions. If the command depends on the whole stream, read the whole stream.
-
-For which event stores support filtered reads, the filtering semantics, and examples that use the `EventStore` directly, see [Stream Filtering](/docs/layer-0/stream-filtering/).

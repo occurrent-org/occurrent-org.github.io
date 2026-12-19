@@ -11,11 +11,13 @@ import Dependency from "../../../../components/Dependency.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-To convert between domain events and cloud events you can use the cloud event converter API that's shipped with Occurrent. This is optional, but components such as the [application service](/docs/layer-1/application-service/) and [subscription dsl](/docs/layer-1/subscribing-to-domain-events/) uses a cloud event converter to function. If you're only using an [event store](/docs/layer-0/eventstore/) and [subscriptions](/docs/layer-0/subscriptions/) then you don't need a cloud event converter (or you can roll your own). All cloud event converters implements the `org.occurrent.application.converter.CloudEventConverter` interface from the `org.occurrent:occurrent-cloudevent-converter-api` module (see [custom cloudevent converter](/docs/layer-1/custom-cloudevent-converter/)).
+To convert between domain events and cloud events you can use the cloud event converter API that's shipped with Occurrent. Components such as the [application service](/docs/layer-1/application-service/) and the [subscription DSL](/docs/layer-1/subscribing-to-domain-events/) use a cloud event converter.
 
-## Generic CloudEvent Converter
+If you're only using an [event store](/docs/layer-0/eventstore/) and [subscriptions](/docs/layer-0/subscriptions/), you don't need one, or you can write your own. All cloud event converters implement the `org.occurrent.application.converter.CloudEventConverter` interface from the `org.occurrent:occurrent-cloudevent-converter-api` module (see [custom cloudevent converter](/docs/layer-1/custom-cloudevent-converter/)).
 
-This is a really simple cloud event converter to which you can pass two higher-order functions that converts to and from domain events respectively. To use it depend on:
+## Generic CloudEvent converter
+
+`GenericCloudEventConverter` takes two functions, one that converts a domain event to a CloudEvent and one that converts it back. To use it, depend on:
 
 <Dependency artifact="occurrent-cloudevent-converter-generic" />
 
@@ -62,11 +64,11 @@ Next you can instantiate it like this:
 
 You can also configure how different attributes of the domain event should be represented in the cloud event by using the builder, `new XStreamCloudEventConverter.Builder<MyDomainEvent>().. build()`.
 
-## Jackson CloudEvent Converter<HeadingBadge text="Added in 0.12.0" />
+## Jackson CloudEvent converter<HeadingBadge text="Added in 0.12.0" />
 
 ### Jackson 3<HeadingBadge text="Added in 0.20.0" />
 
-Occurrent `0.20.0` provides a Jackson 3-native CloudEvent converter and that is the recommended choice for new code. To use it, first depend on this module:
+Use the Jackson 3 converter for new code. First depend on this module:
 
 <Dependency artifact="occurrent-cloudevent-converter-jackson3" />
 
@@ -97,7 +99,7 @@ Next you can instantiate it like this:
   </TabItem>
 </Tabs>
 
-You can also configure how different attributes of the domain event should be represented in the cloud event by using the builder. In production, you almost certainly want to change the way the `JacksonCloudEventConverter` generates the cloud event type from the domain event. By default, the cloud event type will be generated from the fully-qualified class name of the domain event class type. I.e. if you do:
+The builder configures how attributes of the domain event are represented in the cloud event. Its `typeMapper(..)` takes a `CloudEventTypeMapper`, which decides the cloud event type string for each domain event class. In production, you almost certainly want to change the way the `JacksonCloudEventConverter` generates the cloud event type from the domain event. By default, the cloud event type is the fully-qualified class name of the domain event class. For example:
 
 ```java
 import org.occurrent.application.converter.jackson3.JacksonCloudEventConverter;
@@ -106,7 +108,7 @@ CloudEventConverter<MyDomainEvent> cloudEventConverter = new JacksonCloudEventCo
 CloudEvent cloudEvent = cloudEventConverter.toCloudEvent(new SomeDomainEvent());
 ```
 
-Then `cloudEvent.getType()` will return `com.mycompany.SomeDomainEvent`. Typically, you want to decouple the cloud event type from the fully-qualified name of the class. A better, but arguably still not optimal way, would be to make `cloudEvent.getType()` return `SomeDomainEvent` instead. The `JacksonCloudEventConverter` allows us to do this by using the builder:
+Then `cloudEvent.getType()` will return `com.mycompany.SomeDomainEvent`. Typically, you want to decouple the cloud event type from the fully-qualified name of the class. `JacksonCloudEventConverter` lets you make `cloudEvent.getType()` return `SomeDomainEvent` instead, with the builder:
 
 ```java
 import org.occurrent.application.converter.jackson3.JacksonCloudEventConverter;
@@ -116,7 +118,9 @@ CloudEventConverter<MyDomainEvent> cloudEventConverter = new JacksonCloudEventCo
         .build();
 ```
 
-But when using Jackson, we can't just configure the type mapper to return the "simple name" of the domain event class instead of the fully-qualified name. This is because there's no generic way to derive the fully-qualified name from just the simple name. The fully-qualified name is needed in order for Jackson to map the cloud event back into a domain event. In order to work-around this you could implement your own type mapper (that you pass to the builder above) or create an instance of [ReflectionCloudEventTypeMapper](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/application/cloudevent-type-mapper/reflection/src/main/java/org/occurrent/application/converter/typemapper/ReflectionCloudEventTypeMapper.java) that knows how to convert the "simple name" cloud event type back into the domain event class. There are a couple of ways, the most simple one is probably this:
+With Jackson, the type mapper can't return only the "simple name" (`getSimpleName()`) of the domain event class. Jackson needs the fully-qualified name to map the cloud event back into a domain event, and there's no generic way to derive that from the simple name alone.
+
+You can implement your own type mapper and pass it to the builder above, or use a [ReflectionCloudEventTypeMapper](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/application/cloudevent-type-mapper/reflection/src/main/java/org/occurrent/application/converter/typemapper/ReflectionCloudEventTypeMapper.java), which maps the simple name back into the domain event class. `ReflectionCloudEventTypeMapper.simple(...)` does that:
 
 ```java
 CloudEventTypeMapper<MyDomainEvent> typeMapper = ReflectionCloudEventTypeMapper.simple(MyDomainEvent.class);
@@ -132,9 +136,9 @@ CloudEventTypeMapper<MyDomainEvent> typeMapper = ReflectionCloudEventTypeMapper.
 
 Again, this will create an instance of `ReflectionCloudEventTypeMapper` that uses the simple name of the domain event as cloud event type, but you are responsible to, somehow, map the cloud event type (`cloudEventType`) back into a domain event class.
 
-If you don't want to use reflection or don't want to couple the class name to the event name (which is recommended) you can roll your own custom `CloudEventTypeMapper` by implementing the [org.occurrent.application.converter.typemapper.CloudEventTypeMapper](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/application/cloudevent-type-mapper/api/src/main/java/org/occurrent/application/converter/typemapper/CloudEventTypeMapper.java) interface.
+Decoupling the class name from the event name is recommended. To do that without reflection, implement the [org.occurrent.application.converter.typemapper.CloudEventTypeMapper](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/application/cloudevent-type-mapper/api/src/main/java/org/occurrent/application/converter/typemapper/CloudEventTypeMapper.java) interface yourself.
 
-As of version 0.20.5 the builder can also truncate the cloud event time to a given precision with `timePrecision(ChronoUnit)`:
+The builder can truncate the cloud event time to a given precision with `timePrecision(ChronoUnit)` (added in 0.20.5):
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -154,21 +158,13 @@ As of version 0.20.5 the builder can also truncate the cloud event time to a giv
   </TabItem>
 </Tabs>
 
-This matters when the event store uses `TimeRepresentation.DATE`, which cannot store the nanoseconds that `Instant.now()` and `OffsetDateTime.now()` carry on modern JVMs, so an append would otherwise fail. `RFC_3339_STRING` keeps full precision.
+This is needed when the event store uses `TimeRepresentation.DATE`, which cannot store sub-millisecond precision. `Instant.now()` and `OffsetDateTime.now()` can have microsecond or nanosecond precision, depending on the JDK and platform, and an append with such a time would otherwise fail. `RFC_3339_STRING` keeps full precision.
 
-If you are migrating an existing application and need to stay on the old Jackson 2 API for a while, `org.occurrent:occurrent-cloudevent-converter-jackson` is still available as a compatibility lane. However, the recommended direction for new applications and updated documentation is Jackson 3.
+### Jackson 2 compatibility
 
-### Jackson 2 Compatibility
+The Jackson 2 module is for existing applications that aren't ready to move to the Jackson 3 API. New applications should use the Jackson 3 converter above. Depend on:
 
-If you're maintaining an existing application that still uses the Jackson 2 API, you can continue to use the Jackson 2 compatibility lane. Depend on `org.occurrent:occurrent-cloudevent-converter-jackson`:
-
-```xml
-<dependency>
-    <groupId>org.occurrent</groupId>
-    <artifactId>occurrent-cloudevent-converter-jackson</artifactId>
-    <version>%OCCURRENT_VERSION%</version>
-</dependency>
-```
+<Dependency artifact="occurrent-cloudevent-converter-jackson" />
 
 Then instantiate it like this:
 
@@ -195,8 +191,6 @@ Then instantiate it like this:
     ```
   </TabItem>
 </Tabs>
-
-Jackson 2 still works and is intended for existing applications that are not yet ready to move to the Jackson 3 API. For new applications, prefer the Jackson 3 converter documented above.
 
 :::tip[Using Spring Boot?]
 Set the time precision with `occurrent.cloud-event-converter.time-precision`. See [What the starter configures](/docs/spring-boot/what-the-starter-configures/#cloudevent-conversion).
