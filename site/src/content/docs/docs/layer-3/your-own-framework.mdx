@@ -7,12 +7,12 @@ layer: "3"
 ---
 
 :::note
-This layer is experimental. Occurrent doesn't ship a framework you should depend on yet.
+This layer is experimental. Occurrent doesn't ship a framework you should depend on.
 :::
 
-The parts in [layer 1](/docs/layer-1/) are small on purpose, so that you can combine them into a framework of your own, shaped after the way your business works. A framework like that decides things for your team once (how a command finds its stream, how a reaction turns an event into a new command, how a query reads events) and leaves only the domain code to write.
+The parts in [layer 1](/docs/layer-1/) are small on purpose, so that you can combine them into a framework of your own, built around your own domain's concepts. A framework like that decides things for your team once (how a command finds its stream, how a reaction turns an event into a new command, how a query reads events) and leaves only the domain code to write.
 
-Here's a small example. It sends each command to a pure domain function through the [ApplicationService](/docs/layer-1/application-service/), and lets a reaction to an event send a new command through a [subscription](/docs/layer-1/subscribing-to-domain-events/):
+The example below sends each command to a pure domain function by using the [ApplicationService](/docs/layer-1/application-service/), and lets a reaction to an event send a new command through a [subscription](/docs/layer-1/subscribing-to-domain-events/):
 
 ```kotlin
 class BoundedContext<C : Any, E : Any>(
@@ -39,6 +39,6 @@ game.react("start-next-round", RoundEnded::class.java) { event -> StartRound(eve
 game.dispatch(StartGame(gameId))
 ```
 
-A real framework has more to decide, for example what happens when a reaction fails, which [subscription model](/docs/layer-0/subscriptions/) makes reactions survive a restart, and how commands are [retried](/docs/stores/retry/). Those are the choices that should follow your business, which is why Occurrent leaves them to you.
+A framework you use in production also has to decide, for example what happens when a reaction fails, which [subscription model](/docs/layer-0/subscriptions/) makes reactions survive a restart, and how commands are [retried](/docs/stores/retry/). Those are the choices that should follow your business, which is why Occurrent leaves them to you.
 
 The `occurrent-hederlig` module ([source](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/library/hederlig)) is an early experiment with this idea. It defines a module as a set of features, each with commands, subscriptions and queries, and runs it on the `ApplicationService`, `Subscriptions` and `DomainEventQueries`. It is unfinished and not ready for use.

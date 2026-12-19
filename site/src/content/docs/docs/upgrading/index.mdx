@@ -5,4 +5,28 @@ sidebar:
   order: 0
 ---
 
-Most of the mechanical changes between Occurrent versions (type renames, package moves, and the safe part of the `Stream` to `List` write-side migration) are automated by an [OpenRewrite](https://docs.openrewrite.org/) recipe, so you rarely have to hand-edit imports and call sites.
+Most of the mechanical changes between Occurrent versions, such as type renames and package moves, are automated by an [OpenRewrite](https://docs.openrewrite.org/) recipe, so you rarely have to hand-edit imports and call sites.
+
+Each version page names its recipe. To run it with Maven, add the plugin to your build and replace `0_NN` and `0.NN.0` with the version you upgrade to:
+
+```xml
+<plugin>
+    <groupId>org.openrewrite.maven</groupId>
+    <artifactId>rewrite-maven-plugin</artifactId>
+    <!-- use the latest rewrite-maven-plugin release -->
+    <configuration>
+        <activeRecipes>
+            <recipe>org.occurrent.UpgradeToOccurrent_0_NN</recipe>
+        </activeRecipes>
+    </configuration>
+    <dependencies>
+        <dependency>
+            <groupId>org.occurrent</groupId>
+            <artifactId>occurrent-rewrite</artifactId>
+            <version>0.NN.0</version>
+        </dependency>
+    </dependencies>
+</plugin>
+```
+
+Then run `mvn rewrite:run`. If you cross several versions, run the recipes in order. The [OpenRewrite documentation](https://docs.openrewrite.org/) describes the Gradle plugin.

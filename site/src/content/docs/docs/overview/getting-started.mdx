@@ -10,7 +10,7 @@ modules: [occurrent-eventstore-mongodb-native, occurrent-cloudevent-converter-ja
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
 :::caution
-Occurrent %OCCURRENT_VERSION% requires **Java 21** or later (earlier versions required Java 17).
+Occurrent %OCCURRENT_VERSION% requires **Java 21** or later.
 :::
 
 This page builds a small word guessing game with MongoDB and no framework. You create the event store, the converter that turns your domain events into CloudEvents, the [`ApplicationService`](/docs/layer-1/application-service/) that writes events, and a subscription that reacts to them. With Spring Boot, the [Spring Boot starter](/docs/spring-boot/starter/) wires all of this for you, see [Getting started with Spring Boot](/docs/overview/getting-started-spring-boot/).
@@ -19,7 +19,15 @@ Everything on this page is at [layer 1](/docs/overview/layers/). Your code works
 
 ## 1. Add the dependencies
 
-You need the event store, a converter, the application service, and three modules for subscriptions: one that reads MongoDB change streams, one that stores how far each subscription has come, and the subscription DSL.
+You need seven modules:
+
+* `occurrent-eventstore-mongodb-native` is the MongoDB event store.
+* `occurrent-cloudevent-converter-jackson3` converts your domain events to CloudEvents and back.
+* `occurrent-application-service-blocking` has the `ApplicationService` that writes events.
+* `occurrent-subscription-mongodb-native-blocking` reads MongoDB change streams.
+* `occurrent-subscription-mongodb-native-blocking-checkpoint-storage` stores how far each subscription has come.
+* `occurrent-subscription-durable-blocking` wraps the two modules above, so a subscription continues where it left off. You still need both of them as dependencies.
+* `occurrent-subscription-dsl-blocking` lets you subscribe to your domain events.
 
 <Tabs syncKey="build-tool">
   <TabItem label="Maven">
@@ -83,6 +91,7 @@ Subscriptions read MongoDB change streams, so MongoDB has to run as a replica se
 
 ```bash
 docker run -d --name mongo -p 27017:27017 mongo:8 --replSet rs0
+until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1})' >/dev/null 2>&1; do sleep 1; done
 docker exec mongo mongosh --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "localhost:27017" }] })'
 ```
 
@@ -173,7 +182,7 @@ The [MongoDB event store](/docs/stores/mongodb-event-stores/#eventstore-with-mon
   </TabItem>
 </Tabs>
 
-`RFC_3339_STRING` stores the time as a string, with all its precision. The subscription in step 7 reads the same collection, so give it the same `TimeRepresentation`. [Choosing an EventStore](/docs/stores/choosing-an-event-store/) compares MongoDB with the other stores.
+`RFC_3339_STRING` stores the time as a string, with all its precision. The subscription in step 6 reads the same collection, so give it the same `TimeRepresentation`. [Choosing an EventStore](/docs/stores/choosing-an-event-store/) compares MongoDB with the other stores.
 
 ## 5. Create the converter
 
@@ -197,39 +206,21 @@ A [`CloudEventConverter`](/docs/layer-1/cloudevent-conversion/) maps your domain
   </TabItem>
 </Tabs>
 
-The type mapper decides the CloudEvent type of each event. `ReflectionCloudEventTypeMapper.simple` uses the class name without the package, so a `GuessMade` event gets the type `GuessMade`. Without a type mapper the converter uses the fully qualified class name. The type ends up in every stored event, so decide on it before you go to production. [CloudEvent conversion](/docs/layer-1/cloudevent-conversion/) describes the other choices.
+The type mapper decides the CloudEvent type of each event. `ReflectionCloudEventTypeMapper.simple` uses the class name without the package, so a `GuessMade` event gets the type `GuessMade`. Without a type mapper the converter uses the fully qualified class name.
 
-## 6. Write events
+The type ends up in every stored event, so decide on it before you go to production. [CloudEvent conversion](/docs/layer-1/cloudevent-conversion/) describes the other choices.
 
-Create a `GenericApplicationService` and call your domain functions through it. It reads the events of the stream, runs your function, and appends the new events under optimistic concurrency:
+## 6. React to events
 
-<Tabs syncKey="lang">
-  <TabItem label="Java">
-    ```java
-    ApplicationService<GameEvent> applicationService = new GenericApplicationService<>(eventStore, cloudEventConverter);
+Create the subscription before you write any events. A subscription is made of three parts:
 
-    UUID gameId = UUID.randomUUID();
-    applicationService.execute(gameId, history -> Game.start(history, "occurrent"));
-    applicationService.execute(gameId, history -> Game.guess(history, "eventsourcing"));
-    ```
-  </TabItem>
+| Type | What it does |
+| --- | --- |
+| `NativeMongoSubscriptionModel` | Reads new events from the change stream of the events collection. |
+| `NativeMongoCheckpointStorage` | Keeps the position each subscription has reached in a collection of its own. |
+| `DurableSubscriptionModel` | Puts the two together, so a subscription continues where it left off after a restart. |
 
-  <TabItem label="Kotlin">
-    ```kotlin
-    val applicationService: ApplicationService<GameEvent> = GenericApplicationService(eventStore, cloudEventConverter)
-
-    val gameId = UUID.randomUUID()
-    applicationService.execute(gameId) { history -> Game.start(history, "occurrent") }
-    applicationService.execute(gameId) { history -> Game.guess(history, "eventsourcing") }
-    ```
-  </TabItem>
-</Tabs>
-
-Each game is its own stream, with the game id as stream id. If another thread appends to the same game between the read and the write, the application service retries the call with the new history.
-
-## 7. React to events
-
-A subscription is made of three parts. `NativeMongoSubscriptionModel` reads new events from the change stream of the events collection. `NativeMongoCheckpointStorage` keeps the position each subscription has reached in a collection of its own. `DurableSubscriptionModel` puts the two together, so a subscription continues where it left off after a restart. On top of that, [`Subscriptions`](/docs/layer-1/subscribing-to-domain-events/) gives you your domain events instead of CloudEvents:
+[`Subscriptions`](/docs/layer-1/subscribing-to-domain-events/) goes on top and gives you your domain events instead of CloudEvents:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -258,15 +249,51 @@ A subscription is made of three parts. `NativeMongoSubscriptionModel` reads new 
   </TabItem>
 </Tabs>
 
-Start the subscriptions before you write events. The first time a subscription starts, it begins at the newest event, and it only receives events written after that. To also process the events that are already stored, use a [catch-up subscription](/docs/layer-0/catch-up-subscription/).
+The first time a subscription starts, it begins at the newest event, so it only receives events written after that. To also process the events that are already stored, use a [catch-up subscription](/docs/layer-0/catch-up-subscription/).
 
 The subscription id, `logGuesses` here, is the key its position is stored under, so keep it the same between releases. Call `subscriptionModel.shutdown()` when your application stops.
 
 Every instance of your application that runs this code receives every event. To have only one instance receive each event, use [competing consumers](/docs/layer-0/competing-consumers/).
 
+## 7. Write events
+
+Create a `GenericApplicationService` and call your domain functions through it. It reads the events of the stream, runs your function, and appends the new events. If another thread appended to the same game between the read and the write, it runs your function again with the new history:
+
+<Tabs syncKey="lang">
+  <TabItem label="Java">
+    ```java
+    ApplicationService<GameEvent> applicationService = new GenericApplicationService<>(eventStore, cloudEventConverter);
+
+    UUID gameId = UUID.randomUUID();
+    applicationService.execute(gameId, history -> Game.start(history, "occurrent"));
+    applicationService.execute(gameId, history -> Game.guess(history, "eventsourcing"));
+    ```
+  </TabItem>
+
+  <TabItem label="Kotlin">
+    ```kotlin
+    val applicationService: ApplicationService<GameEvent> = GenericApplicationService(eventStore, cloudEventConverter)
+
+    val gameId = UUID.randomUUID()
+    applicationService.execute(gameId) { history -> Game.start(history, "occurrent") }
+    applicationService.execute(gameId) { history -> Game.guess(history, "eventsourcing") }
+    ```
+  </TabItem>
+</Tabs>
+
+Each game is its own stream, with the game id as stream id.
+
+Put the code from steps 4 to 7 in one `main` method, in that order, and run it. After a moment the subscription prints this:
+
+```text
+Someone guessed eventsourcing
+```
+
+The subscription keeps the JVM running, so stop the program yourself when you have seen the line.
+
 ## Trying it without MongoDB
 
-For tests and experiments, the [in-memory event store](/docs/stores/in-memory-event-store/) needs no database. Add `occurrent-eventstore-inmemory` and `occurrent-subscription-inmemory`, and replace steps 4 and 7 with this:
+For tests and experiments, the [in-memory event store](/docs/stores/in-memory-event-store/) needs no database. Add `occurrent-eventstore-inmemory` and `occurrent-subscription-inmemory`, and replace steps 4 and 6 with this:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -301,5 +328,5 @@ Everything is gone when the JVM stops.
 * [DomainEventQueries](/docs/layer-1/querying-domain-events/) query the stored events directly.
 * [Blocking subscription models](/docs/layer-0/blocking-subscription-models/) lists the subscription models for each store, and [blocking subscriptions](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) lists the other places to store checkpoints.
 * [Testing](/docs/testing/) shows how to test projections and sagas.
-* You can always drop down to [layer 0](/docs/layer-0/) and use the event store and subscriptions with CloudEvents directly. It's worth reading about [CloudEvents](/docs/layer-0/cloudevents/) and their [specification](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md) either way, because that is how your events are stored.
+* You can always drop down to [layer 0](/docs/layer-0/) and use the event store and subscriptions with CloudEvents directly. Your events are stored as CloudEvents, so [CloudEvents](/docs/layer-0/cloudevents/) and their [specification](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md) describe what is in the database.
 * There's also a [reactive Spring Boot starter](/docs/spring-boot/starter/#reactive-spring-boot-starter), if you use Spring Boot with Project Reactor.

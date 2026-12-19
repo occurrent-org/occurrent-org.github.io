@@ -10,13 +10,13 @@ import Dependency from "../../../../components/Dependency.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-A [decider](https://thinkbeforecoding.com/post/2021/12/17/functional-event-sourcing-decider) is an object built from three functions: `initialState`, `decide`, and `evolve`. `initialState` returns the state a decider starts from, before any event has been applied. `decide` takes a command and the current state, checks your business rules and invariants, and returns the resulting events. `evolve` takes the current state and an event and returns the updated state. Together they give you a structured way to implement decision logic for a business entity (typically an aggregate) or a use case.
+A [decider](https://thinkbeforecoding.com/post/2021/12/17/functional-event-sourcing-decider), described by Jérémie Chassaing, is an object built from three functions: `initialState`, `decide`, and `evolve`. It implements the decision logic for a business entity (typically an aggregate) or a use case. [The `Decider` interface](#the-decider-interface) describes each function.
 
 First add the dependency:
 
 <Dependency artifact="occurrent-decider" />
 
-To use a decider, you model your commands, events and state as explicit data structures. (Elsewhere in Occurrent you can represent a command as a plain function instead, see [Command Philosophy](/docs/overview/commands/#command-philosophy).) Here's an order that can be placed and cancelled:
+To use a decider, you model your commands, events and state as explicit data structures. (Elsewhere in Occurrent you can represent a command as a plain function instead, see [Command philosophy](/docs/overview/commands/#command-philosophy).) Here's an order that can be placed and cancelled:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -200,13 +200,13 @@ You now have a `Decider` instance. Call any of its default methods to get back t
 Some benefits of using deciders:
 
 1. You write `evolve`, but not the loop that runs it across every event to rebuild state.
-2. Decide and evolve stay separate. `decide` enforces your business rules and invariants, and only returns the resulting events when a command doesn't violate them, while `evolve` just applies those events to state, so the two responsibilities don't get tangled together in one class the way a typical aggregate does.
-3. A decider can hand back just the new events, just the new state, or both (a `Decision`), so a caller gets exactly what it needs instead of always getting everything.
-4. A decider isn't only for event-sourced systems. One of its default methods, `decideOnStateAndReturnState`, runs entirely against state, so the same `decide`/`evolve` pair works just as well over a plain state store, an RDBMS row, for example.
-5. `evolve` is a pure function of state and event, so a cached state is always safe to resume replay from, which is what makes [snapshots](/docs/layer-1/snapshots/#snapshotting-a-decider) possible. When a long stream makes full replay slow, a snapshot caches the state at a version, so later commands only replay what was written after it.
-6. Multiple commands can be applied to a decider atomically, so a use case that issues more than one command either fully succeeds or fully fails, never half-applied. That atomicity comes from the event store's own conditional write (see [Write Condition](/docs/layer-0/write-conditions/)), not a database transaction or other infrastructure, so `decide` and `evolve` stay plain, pure functions.
-7. Deciders compose. Write one small decider per feature, then widen it to a shared type with `adapt` or combine several into one with `compose`, instead of building one large decider that handles every command and event type in your application (see [Combining Deciders](/docs/overview/deciders/#combining-deciders)).
-8. Deciders also handle invariants that span more than one stream. Occurrent's `DcbDecider` couples the same `decide`/`evolve` pair to a boundary instead of a single stream (see [Coupling a Decider to a Boundary](/docs/layer-1/dcb-with-domain-events/#coupling-a-decider-to-a-boundary)).
+2. `decide` enforces your business rules and only returns events when a command doesn't violate them. `evolve` only applies those events to state.
+3. A decider can return just the new events, just the new state, or both (a `Decision`), so a caller gets exactly what it needs.
+4. A decider also works over a state store. `decideOnStateAndReturnState` runs entirely against state, for example an RDBMS row.
+5. `evolve` is a pure function of state and event, so you can resume replay from a cached state. That is what makes [snapshots](/docs/layer-1/snapshots/#snapshotting-a-decider) possible.
+6. You can apply several commands to a decider atomically, so a use case either fully succeeds or fully fails. The event store's conditional write (see [Write conditions](/docs/layer-0/write-conditions/)) provides the atomicity, so `decide` and `evolve` stay pure functions.
+7. Deciders compose. Write one small decider per feature, then convert each to the application's types with `adapt` or combine several with `compose` (see [Combining deciders](#combining-deciders)).
+8. A `DcbDecider` couples the same `decide` and `evolve` to a boundary instead of a single stream, so it handles invariants that span more than one stream (see [Coupling a Decider to a Boundary](/docs/layer-1/dcb-with-domain-events/#coupling-a-decider-to-a-boundary)).
 
 ## The `Decider` interface
 
@@ -236,15 +236,14 @@ In the `orderDecider` example above, `C` is `OrderCommand`, `S` is `OrderState`,
 | evolve | Takes the current state and an event, and returns the updated state after applying that event |
 | isTerminal | Optional. Override it to tell the decider to stop evolving once it reaches a terminal state |
 
-Read [this blog post](https://thinkbeforecoding.com/post/2021/12/17/functional-event-sourcing-decider) for the rationale behind deciders.
 
-## Using an ApplicationService with Deciders<HeadingBadge text="Layer 1" variant="tip" />
+## Using an ApplicationService with deciders<HeadingBadge text="Layer 1" variant="tip" />
 
-It's possible to integrate [Deciders](/docs/overview/deciders/) with an [ApplicationService](/docs/layer-1/application-service/) to easily load existing events from an [event store](/docs/layer-0/eventstore/).
+An [ApplicationService](/docs/layer-1/application-service/) loads the stream's events from the [event store](/docs/layer-0/eventstore/), runs the decider and writes the new events.
 
 ### Java<a id="application-service-decider-java" />
 
-To use the existing [ApplicationService](/docs/layer-1/application-service/) infrastructure with Deciders from Java, wrap it in a `DeciderApplicationService`, the Java counterpart to the Kotlin `execute(streamId, command, decider)` extension:
+To use the existing [ApplicationService](/docs/layer-1/application-service/) infrastructure with Deciders from Java, wrap it in a `DeciderApplicationService`:
 
 ```java
 ApplicationService<Event> applicationService = ...
@@ -255,7 +254,9 @@ var deciderApplicationService = new DeciderApplicationService<>(applicationServi
 var writeResult = deciderApplicationService.execute("streamId", command, decider);
 ```
 
-The decider's event type must match the application service's event type. If the decider only handles a subset of the events, for example one feature's events while the application service handles them all, convert it to the service's event type first with `Decider.adapt(...)`. If you would rather not introduce the facade, the decider works with a `List<Event>`, which is exactly what the `ApplicationService` expects, so you can pass the decision function straight to `execute`:
+The decider's event type must match the application service's event type. If the decider only handles a subset of the events, for example one feature's events while the application service handles them all, convert it to the service's event type first with `Decider.adapt(...)`, see [Combining deciders](#combining-deciders).
+
+If you would rather not use `DeciderApplicationService`, the decider works with a `List<Event>`, which is what the `ApplicationService` expects, so you can pass the decision function straight to `execute`:
 
 ```java
 var writeResult = applicationService.execute("streamId", events -> decider.decideOnEventsAndReturnEvents(events, command));
@@ -263,7 +264,7 @@ var writeResult = applicationService.execute("streamId", events -> decider.decid
 
 ### Kotlin<a id="application-service-decider-kotlin" />
 
-The `org.occurrent:occurrent-decider` module contains Kotlin extension functions, located in the `org.occurrent.dsl.decider.ApplicationServiceDeciderExtensions.kt` file, that allow you to easily integrate deciders with existing [ApplicationService](/docs/layer-1/application-service/) infrastructure. Here's an example:
+The `org.occurrent:occurrent-decider` module contains Kotlin extension functions, located in the `org.occurrent.dsl.decider.ApplicationServiceDeciderExtensions.kt` file, that run a decider through an existing [ApplicationService](/docs/layer-1/application-service/). Here's an example:
 
 ```kotlin
 import org.occurrent.dsl.decider.execute
@@ -292,22 +293,22 @@ val state = applicationService.executeAndReturnState(streamId, command, decider)
 val newEvents = applicationService.executeAndReturnEvents(streamId, command, decider)
 ```
 
-## Combining Deciders
+## Combining deciders<HeadingBadge text="Added in 0.20.5" />
 
-As of version 0.20.5 deciders are combinable. You can write one small decider per feature, each over its own command, state, and event types, and combine them into a larger decider without losing the type safety of the small ones. The combinators live in the `org.occurrent:occurrent-decider` module.
+Combine one small decider per feature into a larger decider. Each feature decider has its own command, state, and event types, and the combined decider keeps their type safety. `adapt` and `compose` are in the `org.occurrent:occurrent-decider` module.
 
 ### Widening a decider with `adapt`
 
-Use `adapt` when a feature decider needs to work with your application's broader command and event types, either to pass it straight to an `ApplicationService`, or as the widening step before combining it with other feature deciders (see [Combining with `compose`](/docs/overview/deciders/#combining-with-compose) below). A feature decider is usually written over its own narrow types, for example `Decider<CourseCommand, CourseState, CourseEvent>`, while an `ApplicationService` is over the broadest event type in your domain. `adapt` widens a decider to the shared supertypes, ignoring foreign events and treating foreign commands as no-ops.
+Use `adapt` when a decider only handles one feature's commands and events, for example `Decider<CourseCommand, CourseState, CourseEvent>`, and you need it to work with the application's command and event types. That is the case when you pass it to an `ApplicationService` over all of the domain's events, and before you combine it with other feature deciders (see [Combining with `compose`](#combining-with-compose)). `adapt` converts the decider to the shared types. It ignores events from other features and treats commands from other features as no-ops.
 
-From Java you pass the narrow command and event types as `Class` tokens. In Kotlin it is a `reified` extension, so the narrow types come from the receiver and the broad types from the call site, and you just write `courseDecider.adapt()`:
+From Java you pass the feature's command and event types as `Class` arguments. In Kotlin you call `courseDecider.adapt()`, and the shared types come from the variable you assign it to:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
     ```java
     // courseDecider is a Decider<CourseCommand, CourseState, CourseEvent>, but the application service
     // works with the whole domain's commands and events.
-    Decider<DomainCommand, CourseState, DomainEvent> widened =
+    Decider<DomainCommand, CourseState, DomainEvent> adapted =
             Decider.adapt(courseDecider, CourseCommand.class, CourseEvent.class);
     ```
   </TabItem>
@@ -317,21 +318,21 @@ From Java you pass the narrow command and event types as `Class` tokens. In Kotl
     import org.occurrent.dsl.decider.adapt
 
     // courseDecider: Decider<CourseCommand, CourseState, CourseEvent>
-    val widened: Decider<DomainCommand, CourseState, DomainEvent> = courseDecider.adapt()
+    val adapted: Decider<DomainCommand, CourseState, DomainEvent> = courseDecider.adapt()
     ```
   </TabItem>
 </Tabs>
 
 ### Combining with `compose`
 
-`compose` merges several feature deciders into one whose state is the product of the individual states. A command is routed to whichever decider recognizes it, each event updates only its own decider's state, and the composed decider is terminal once every part is.
+`compose` merges several feature deciders into one whose state holds every decider's state, as a `Pair`, a `Triple` or a `CompositeState`. A command is routed to whichever decider recognizes it, each event updates only its own decider's state, and the composed decider is terminal once every part is.
 
-In Kotlin the two and three decider forms adapt each decider for you and return a typed `Pair` or `Triple`, so you can pass the feature deciders directly. In Java, and in Kotlin for four or more deciders, the state is a `CompositeState` and you widen each decider with `adapt` first and read each slice back by the order the deciders were passed in:
+In Kotlin the two and three decider forms adapt each decider for you and return a typed `Pair` or `Triple`, so you can pass the feature deciders directly. In Java, and in Kotlin for four or more deciders, the state is a `CompositeState`. You call `adapt` on each decider first and read each slice back by the order the deciders were passed in:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
     ```java
-    // Widen each decider, then compose. The combined state is a CompositeState, read each slice back by position.
+    // Adapt each decider, then compose. The combined state is a CompositeState, read each slice back by position.
     Decider<DomainCommand, CompositeState, DomainEvent> combined = Decider.compose(
             Decider.adapt(courseDecider, CourseCommand.class, CourseEvent.class),
             Decider.adapt(studentDecider, StudentCommand.class, StudentEvent.class));
@@ -357,26 +358,26 @@ In Kotlin the two and three decider forms adapt each decider for you and return 
     // The two decider case also has an infix form
     val infix = courseDecider compose studentDecider
 
-    // Four or more: widen each with adapt yourself, state is a CompositeState, read a slice with slice(index)
+    // Four or more: adapt each yourself, state is a CompositeState, read a slice with slice(index)
     val many: Decider<DomainCommand, CompositeState, DomainEvent> =
             compose(courseDecider.adapt(), studentDecider.adapt(), enrollmentDecider.adapt(), roomDecider.adapt())
     ```
   </TabItem>
 </Tabs>
 
-The typed `Pair` and `Triple` results are Kotlin only. In Java `compose` always yields a `CompositeState`. `compose` requires at least two deciders and throws `IllegalArgumentException` if given fewer, since composing zero or one would build a degenerate decider that combines nothing.
+The typed `Pair` and `Triple` results are Kotlin only. In Java `compose` always yields a `CompositeState`. `compose` requires at least two deciders and throws `IllegalArgumentException` if given fewer.
 
 ### Passing a feature decider to an ApplicationService
 
-The Kotlin `execute` extensions widen a decider's event type for you, so a feature decider over its own narrow event type can go straight to an `ApplicationService` over a broader event type, without calling `adapt` first. From Java you widen the decider with `adapt` and then use it the same way as the [Java decider example above](/docs/overview/deciders/#application-service-decider-java):
+The Kotlin `execute` extensions adapt a decider's event type for you, so a feature decider can go straight to an `ApplicationService` over the application's event type, without calling `adapt` first. From Java you call `adapt` and then use the result as in the [Java decider example above](#application-service-decider-java):
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
     ```java
     // applicationService: ApplicationService<DomainEvent>, courseDecider: Decider<CourseCommand, CourseState, CourseEvent>
-    Decider<DomainCommand, CourseState, DomainEvent> widened =
+    Decider<DomainCommand, CourseState, DomainEvent> adapted =
             Decider.adapt(courseDecider, CourseCommand.class, CourseEvent.class);
-    var writeResult = applicationService.execute("streamId", events -> widened.decideOnEventsAndReturnEvents(events, command));
+    var writeResult = applicationService.execute("streamId", events -> adapted.decideOnEventsAndReturnEvents(events, command));
     ```
   </TabItem>
 
@@ -385,10 +386,10 @@ The Kotlin `execute` extensions widen a decider's event type for you, so a featu
     import org.occurrent.dsl.decider.execute
 
     // applicationService: ApplicationService<DomainEvent>, courseDecider: Decider<CourseCommand, CourseState, CourseEvent>
-    // The execute extension widens the decider's event type for you, so no adapt is needed.
+    // The execute extension adapts the decider's event type for you, so no adapt is needed.
     val writeResult = applicationService.execute(streamId, command, courseDecider)
     ```
   </TabItem>
 </Tabs>
 
-If you only need to widen the event type yourself, there is `adaptEvents`, the event-only counterpart to `adapt`.
+If you only need to convert the event type yourself, there is `adaptEvents`, the event-only counterpart to `adapt`.

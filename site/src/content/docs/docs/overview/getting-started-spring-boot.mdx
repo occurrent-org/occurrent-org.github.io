@@ -15,7 +15,7 @@ import Dependency from "../../../../components/Dependency.astro";
 Occurrent %OCCURRENT_VERSION% requires **Java 21** or later, and the starter requires Spring Boot 4.
 :::
 
-With Spring Boot and MongoDB, the [Spring Boot starter](/docs/spring-boot/starter/) sets up what [Getting started without Spring Boot](/docs/overview/getting-started/) wires by hand. It gives you `ApplicationService`, `Subscriptions` and `DomainEventQueries` beans to inject. Your domain model stays the same, a plain function from past events to new events.
+With Spring Boot and MongoDB, the [Spring Boot starter](/docs/spring-boot/starter/) sets up what [Getting started without Spring Boot](/docs/overview/getting-started/) wires by hand. It gives you `ApplicationService`, `Subscriptions` and `DomainEventQueries` beans to inject. Your domain model stays the same. This page uses the `GameEvent` events and the `Game` functions from [step 3 of Getting started without Spring Boot](/docs/overview/getting-started/#3-write-the-domain-model), so copy them from there first.
 
 ## 1. Add the starter
 
@@ -63,7 +63,7 @@ Add `@EnableOccurrent` (from `org.occurrent.springboot.mongo.blocking`) next to 
   </TabItem>
 </Tabs>
 
-The type ends up in every stored event, so decide on it before you go to production. Without your own mapper the starter uses the fully qualified class name. See [CloudEvent conversion](/docs/layer-1/cloudevent-conversion/) for the other choices.
+The CloudEvent type (`GuessMade` with this mapper) ends up in every stored event, so decide on it before you go to production. Without your own mapper the starter uses the fully qualified class name. See [CloudEvent conversion](/docs/layer-1/cloudevent-conversion/) for the other choices.
 
 ## 3. Configure it
 
@@ -78,11 +78,11 @@ occurrent:
     cloud-event-source: urn:mycompany:mygame:game
 ```
 
-Subscriptions read MongoDB change streams, so MongoDB has to run as a replica set. A single node replica set is fine for development. [Configuration properties](/docs/spring-boot/configuration-properties/) lists everything else you can set.
+Subscriptions read MongoDB change streams, so MongoDB has to run as a replica set. [Step 2 of Getting started without Spring Boot](/docs/overview/getting-started/#2-start-mongodb) starts one with Docker. [Configuration properties](/docs/spring-boot/configuration-properties/) lists everything else you can set.
 
 ## 4. Write events
 
-Inject the `ApplicationService` and call your domain functions through it. It loads the stream, runs your function and appends the new events under optimistic concurrency:
+Inject the `ApplicationService` and call your domain functions through it. It loads the stream, runs your function and appends the new events. If another request wrote to the same game in between, it runs your function again with the new history:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -93,6 +93,11 @@ Inject the `ApplicationService` and call your domain functions through it. It lo
 
         public GameController(ApplicationService<GameEvent> applicationService) {
             this.applicationService = applicationService;
+        }
+
+        @PostMapping("/games/{gameId}")
+        void start(@PathVariable UUID gameId, @RequestParam String wordToGuess) {
+            applicationService.execute(gameId, history -> Game.start(history, wordToGuess));
         }
 
         @PostMapping("/games/{gameId}/guesses")
@@ -107,6 +112,11 @@ Inject the `ApplicationService` and call your domain functions through it. It lo
     ```kotlin
     @RestController
     class GameController(private val applicationService: ApplicationService<GameEvent>) {
+
+        @PostMapping("/games/{gameId}")
+        fun start(@PathVariable gameId: UUID, @RequestParam wordToGuess: String) {
+            applicationService.execute(gameId) { history -> Game.start(history, wordToGuess) }
+        }
 
         @PostMapping("/games/{gameId}/guesses")
         fun guess(@PathVariable gameId: UUID, @RequestParam word: String) {
@@ -150,6 +160,21 @@ Annotate a method with [`@Subscription`](/docs/spring-boot/subscription-annotati
 </Tabs>
 
 The subscription stores where it is, so it continues from there after a restart, and when you run several instances only one of them receives each event.
+
+## 6. Run it
+
+Start MongoDB and the application. Then start a game and make a guess. A game has to start before it accepts guesses:
+
+```bash
+curl -X POST "localhost:8080/games/7f1b6a4e-0d44-4c5a-9a2e-3f1d2c9b8a10?wordToGuess=occurrent"
+curl -X POST "localhost:8080/games/7f1b6a4e-0d44-4c5a-9a2e-3f1d2c9b8a10/guesses?word=eventsourcing"
+```
+
+The application log shows the line from the subscription:
+
+```text
+Someone guessed eventsourcing
+```
 
 ## Where to go next
 
