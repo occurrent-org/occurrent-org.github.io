@@ -9,14 +9,16 @@ layer: "1"
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-A "saga" represents and coordinates a long-lived business process (where "long-lived" is kind of arbitrary). This is an advanced subject, so try other means first. A [policy](/docs/overview/concepts/#policy) is often enough, and [DCB](/docs/layer-0/dcb-event-store/) covers the case where two rules must hold in one append. When you do need a saga, use Occurrent's [Saga DSL](/docs/layer-1/sagas/#saga-dsl) below. It lets you write a process manager in plain code, with timers and correlation, and it has [Spring Boot support](/docs/spring-boot/saga-annotation/).
+A "saga" represents and coordinates a long-lived business process (where "long-lived" is kind of arbitrary). This is an advanced subject, so try other means first. A [policy](/docs/overview/concepts/#policy) is often enough, and [DCB](/docs/layer-0/dcb-event-store/) covers the case where two rules must hold in one append.
+
+When you do need a saga, use Occurrent's [Saga DSL](/docs/layer-1/sagas/#saga-dsl) below. It lets you write a process manager in plain code, with timers and correlation, and it has [Spring Boot support](/docs/spring-boot/saga-annotation/).
 
 If the DSL doesn't fit your needs, Occurrent is a library, so you can also hook in an existing solution, for example:
 
-* [Temporal](https://temporal.io/) - Open source microservices orchestration platform for running mission critical code at any scale.
+* [Temporal](https://temporal.io/) - An open source workflow engine with its own server, for orchestrating microservices.
 * [zio-saga](https://github.com/VladKopanev/zio-saga) - If you're using [Scala](https://scala-lang.org/) and [zio](https://zio.dev/) (there's also a [cats implementation](https://github.com/VladKopanev/cats-saga)).
 * [Apache Camel Saga](https://camel.apache.org/components/latest/eips/saga-eip.html) - If you're using Java and don't mind bringing in [Apache Camel](https://camel.apache.org/) as a dependency.
-* [nflow](https://github.com/NitorCreations/nflow) - Battle-proven solution for orchestrating business processes in Java.
+* [nflow](https://github.com/NitorCreations/nflow) - A workflow engine for orchestrating business processes in Java.
 * [saga-coordinator-java](https://github.com/fernandoBRS/saga-coordinator-java) - Saga Coordinator as a Finite State Machine (FSM) in Java.
 * [Baker](https://github.com/ing-bank/baker) - Baker is a library that reduces the effort to orchestrate (micro)service-based process flows.
 * Use the [routing-slip pattern](https://www.enterpriseintegrationpatterns.com/patterns/messaging/RoutingTable.html) from the [Enterprise Integration Patterns](https://www.enterpriseintegrationpatterns.com/) book.
@@ -26,7 +28,7 @@ To integrate one of these with Occurrent, create a [subscription](/docs/layer-0/
 
 ## Saga DSL<HeadingBadge text="Added in 0.31.0" />
 
-A saga (more precisely a process manager) reacts to events, and to their absence over time, by issuing commands. Use one for a process that spans more than one stream and unfolds over real time, such as "cancel the order if payment is not reserved within 30 minutes". A `Saga<E, S, C>` is the mirror image of a [decider](/docs/overview/deciders/): a decider turns commands into events, a saga turns events (and its own timeouts) into commands. Like a decider it is only data and functions, with no I/O, so a test asserts equality on the effects it returns and needs no infrastructure at all.
+A saga (more precisely a process manager) reacts to events, and to their absence over time, by issuing commands. Use one for a process that spans more than one stream and unfolds over real time, such as "cancel the order if payment is not reserved within 30 minutes". A `Saga<E, S, C>` is the mirror image of a [decider](/docs/overview/deciders/): a decider turns commands into events, and a saga turns events (and its own timeouts) into commands. Like a decider it is only data and functions, with no I/O, so a test asserts equality on the effects it returns and needs no infrastructure at all.
 
 Here is the order-fulfillment process. `OrderPlaced` reserves payment and arms a 30-minute timer, `PaymentReserved` ships the order, `PaymentFailed` cancels it, and the timer firing (nobody reserved or failed the payment in time) also cancels it:
 
@@ -69,13 +71,17 @@ Here is the order-fulfillment process. `OrderPlaced` reserves payment and arms a
   </TabItem>
 </Tabs>
 
-A saga is not a substitute for a [Dynamic Consistency Boundary](/docs/layer-0/dcb-event-store/). When two rules must hold atomically in one append, express both as a single `DcbCriteria` and let one decider decide against them together, which is cheaper and stronger. Use a saga only when the process is genuinely cross-boundary and time-involving. The "cancel if payment is not reserved within 30 minutes" rule has no single append at which both facts are known, because the payment may simply never arrive and the deciding write has to be triggered by the passage of time rather than by an event. That is the gap a saga fills, and the only one.
+A saga is not a substitute for a [Dynamic Consistency Boundary](/docs/layer-0/dcb-event-store/). When two rules must hold atomically in one append, express both as a single `DcbCriteria` and let one decider decide against them together. One append checks both rules, so there is no saga state to store and no moment when only one rule holds. Use a saga when the process crosses boundaries and involves time. The "cancel if payment is not reserved within 30 minutes" rule has no single append at which both facts are known, because the payment may never arrive and the deciding write has to be triggered by the passage of time rather than by an event.
 
-There are two ways to write a saga, and both produce the same `Saga<E, S, C>`, so the runner only ever runs one kind of thing. The flow DSL above is the shorthand for the common case, a linear process moving through a few named steps. Underneath it is the core DSL, an explicit fold and reaction per event type. Use the flow DSL when your process is a small sequence of steps, and drop to the core DSL when it is not.
+There are two ways to write a saga, and both produce the same `Saga<E, S, C>`, so the runner only ever runs one kind of thing. The flow DSL above is the shorthand for the common case, a linear process moving through a few named steps. Underneath it is the core DSL, an explicit `evolve` and `react` per event type. Use the flow DSL when your process is a small sequence of steps, and drop to the core DSL when it is not.
 
-### The Core DSL
+### The core DSL
 
-The core DSL is `Saga.builder(...)` in Java and `saga(...) { }` in Kotlin. Both take an initial state, or none when the state should start out as `null`. Without one, the state's type is nullable, `@Nullable S` in Java and `S?` in Kotlin. You register, per event type, an `evolve` that applies the event to state and a `react` that decides what to do now that the event has been applied. Timers get their own `evolveOnTimeout` and `reactOnTimeout`, keyed by name. `evolve` and `react` are kept separate on purpose. Rehydrating an instance from history calls only `evolve`, so replay can never re-issue a command.
+The core DSL is `Saga.builder(...)` in Java and `saga(...) { }` in Kotlin. Both take an initial state, or none when the state should start out as `null`. Without one, the state's type is nullable, `@Nullable S` in Java and `S?` in Kotlin.
+
+You register, per event type, an `evolve` that applies the event to state and a `react` that decides what to do now that the event has been applied. They are separate because rehydrating an instance from history calls only `evolve`, so replay can never re-issue a command.
+
+Timers get their own `evolveOnTimeout` and `reactOnTimeout`, keyed by name.
 
 Here is the same order-fulfillment process as the flow example above, written against an explicit `OrderSagaState`:
 
@@ -133,11 +139,9 @@ Here is the same order-fulfillment process as the flow example above, written ag
   </TabItem>
 </Tabs>
 
-`startsOn` names the event types that create a new instance, and `correlateAll` (or a per-type `correlate`) says which instance every other event belongs to, described under [correlation](/docs/layer-1/saga-correlation/) below. `isTerminal` marks the states that end the process. A terminal instance ignores further input, and the runner cancels its outstanding timers.
+`startsOn` names the event types that create a new instance, and `correlateAll` (or a per-type `correlate`) says which instance every other event belongs to, described on [Saga correlation and filters](/docs/layer-1/saga-correlation/). `isTerminal` marks the states that end the process. A terminal instance ignores further input, and the runner cancels its outstanding timers.
 
-The flow DSL cannot express everything, on purpose. A step can wait on a fixed combination of alternatives and counts, built once when the saga is defined, but a count decided at runtime rather than fixed at build time is still out of reach, and so are accumulators across steps and "this event is valid in every step" matching. A process that needs any of those drops to the core DSL, where `evolve` and `react` can express them directly.
-
-### The Flow DSL
+### The flow DSL
 
 The flow DSL describes a process as a linear sequence of named steps. Here is one branch from a step, reacting to `PaymentReserved`:
 
@@ -148,9 +152,19 @@ on<PaymentReserved>(then = end) {
 }
 ```
 
-A step holds a list of branches like the one above, tried in the order you declared them, and the first one satisfied wins. Each branch waits for either a single event type or a condition over the events received since the step was entered. A step can also have a `timeout(...)`. Each branch and timeout names where the saga goes next through a `Continuation`. `end` completes the saga, `next` advances to the following step, and `transitionTo("step")` jumps to a step you name, including one the flow has already been through, which is how you write a retry loop. The whole step graph is validated at `build()` time, so a `transitionTo` to a step that does not exist is a build error, not a run-time surprise.
+A step holds a list of branches like the one above, tried in the order you declared them, and the first one satisfied wins. Each branch waits for either a single event type or a condition over the events received since the step was entered. A step can also have a `timeout(...)`. Each branch and timeout names where the saga goes next through a `Continuation`:
 
-The order-fulfillment example above is the shape to copy for a branch-and-timeout step. For a timeout on its own, here is the "close the game if no player joins within 10 minutes" case:
+| Continuation | Where the saga goes |
+| --- | --- |
+| `end` | The saga completes. |
+| `next` | The following step. |
+| `transitionTo("step")` | The step you name, including one the flow has already been through, which is how you write a retry loop. |
+
+`build()` validates the whole step graph, so a `transitionTo` to a step that does not exist is a build error instead of a failure at run time.
+
+The flow DSL cannot express everything. A step can wait on a fixed combination of alternatives and counts, built once when the saga is defined. A count decided at runtime is not supported, and neither are accumulators across steps and "this event is valid in every step" matching. A process that needs any of those drops to the core DSL, where `evolve` and `react` can express them directly.
+
+For a step with branches and a timeout, follow the order-fulfillment example above. For a timeout on its own, here is the "close the game if no player joins within 10 minutes" case:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -183,7 +197,7 @@ The order-fulfillment example above is the shape to copy for a branch-and-timeou
   </TabItem>
 </Tabs>
 
-`on<PlayerJoined>(then = end)` above has no reaction at all. A branch, timeout or start that issues nothing simply omits it, in Java through a `StepBuilder` overload that takes no reaction.
+`on<PlayerJoined>(then = end)` above has no reaction at all. A branch, timeout or start that issues nothing omits it, in Java through a `StepBuilder` overload that takes no reaction.
 
 When there is a reaction, it returns what `issue` gives back rather than nothing. That is what makes the mistake below a compile error instead of a saga that silently does nothing at runtime, since a Kotlin lambda expecting `Unit` would have accepted the command and discarded it:
 
@@ -194,7 +208,7 @@ on<PaymentReserved>(then = end) { ShipOrder(it.orderId) }
 
 A reaction can still run several statements and branch on the event's data, as long as its last expression is an `issue`.
 
-In the Kotlin DSL, when a reaction issues a command only in some cases and none in the others, say so with `nothing`. In Java a reaction returns the list of commands to issue, so returning an empty list issues nothing. It means there is nothing to issue, not that nothing happens. The branch still fires and still follows its `then`, so the flow advances either way. An `if` without an `else` has type `Unit` and cannot close the lambda, so give it an else branch or end on `nothing`:
+In the Kotlin DSL, when a reaction issues a command only in some cases and none in the others, say so with `nothing`. An `if` without an `else` has type `Unit` and cannot close the lambda, so give it an else branch or end on `nothing`:
 
 ```kotlin
 // Issue only when the payment was partial, otherwise nothing
@@ -209,7 +223,7 @@ on<PaymentReserved>(then = end) {
 }
 ```
 
-Kotlin's `when` expression works the same way as the `if` above. Every branch must end on a command or on `nothing`. Issuing no command is an outcome in its own right rather than an omission, which is what the word is for.
+Kotlin's `when` expression works the same way as the `if` above. Every branch must end on a command or on `nothing`.
 
 ```kotlin
 on<PaymentReserved>(then = end) {
@@ -219,6 +233,10 @@ on<PaymentReserved>(then = end) {
     }
 }
 ```
+
+In Java a reaction returns the list of commands to issue, so returning an empty list issues nothing.
+
+`nothing` means there is nothing to issue, not that nothing happens. The branch still fires and still follows its `then`, so the flow advances either way.
 
 #### What a Reaction Reads
 
@@ -232,13 +250,22 @@ timeout(after = Duration.ofMinutes(10), then = end) { received ->
 
 `received` is a `ReceivedEvents`, the events the instance has kept with the initiating event first. `received.initiating<GameCreated>()` returns the start event, which is how the reaction above reaches a `gameId` that only `GameCreated` has. Java writes the same call as `received.initiating(GameCreated.class)`.
 
-The other accessors ask about an event type rather than about the start event. `first<T>()` returns the first event of that type, `null` in Kotlin and an empty `Optional` in Java when none has arrived. `all<T>()` returns every event of that type in arrival order, `count<T>()` returns how many of them have arrived, `any<T>()` and `none<T>()` answer whether any has, and `asList()` returns the kept events in arrival order. Java passes a `Class` to each of the type-based ones, `received.count(PaymentFailed.class)`.
+The other accessors ask about an event type rather than about the start event. Java passes a `Class` to each of the type-based ones, `received.count(PaymentFailed.class)`.
 
-Not every callback reads the same amount of an instance's history. [What Each Callback Reads](/docs/layer-1/saga-step-conditions/#what-each-callback-reads) sets that out, once conditions and guards are in view.
+| Accessor | Kotlin returns | Java returns |
+| --- | --- | --- |
+| `first<T>()` | The first event of that type, or `null` when none has arrived. | An `Optional<T>`, empty when none has arrived. |
+| `all<T>()` | Every event of that type in arrival order. | A `List<T>`. |
+| `count<T>()` | How many events of that type have arrived. | An `int`. |
+| `any<T>()` | Whether any event of that type has arrived. | A `boolean`. |
+| `none<T>()` | Whether no event of that type has arrived. | A `boolean`. |
+| `asList()` | The kept events in arrival order. | A `List<E>`. |
+
+Not every callback reads the same amount of an instance's history. [What each callback reads](/docs/layer-1/saga-step-conditions/#what-each-callback-reads) on the step conditions page lists which events each callback sees.
 
 Those reified accessors are Kotlin extensions, so a file outside the `org.occurrent.dsl.saga.flow` package imports each one it uses, `import org.occurrent.dsl.saga.flow.initiating` for the example above. Leaving that import out for `initiating` specifically does not report a missing extension. `ReceivedEvents` also has a no-arg `initiating()` member, and a member wins over an extension, so the compiler points at that member with "No type arguments expected" and sends you looking in the wrong place.
 
-#### Loops and Absolute Timeouts
+#### Loops and absolute timeouts
 
 The timeouts so far have all been `timeout(after = ...)`, which fires once a relative duration has elapsed. `timeout(at = { received -> ... })` fires at an absolute `Instant` computed from the received events instead, an auction's end time for example.
 

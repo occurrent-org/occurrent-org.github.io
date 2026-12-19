@@ -9,7 +9,7 @@ addedIn: "0.33.0"
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-A branch can also wait for several events instead of reacting to the first one that arrives. `on` takes a condition as well as an event type, and `event<PlayerReady>(2)` is met once the step has seen two `PlayerReady` events, counted since the step was entered. In the example below, a step waits for both players in the lobby above to ready up before it advances. It needs no new correlation, because the lobby's `correlateAll` already covers `PlayerReady`, which is what that fallback buys you:
+A branch can also wait for several events instead of reacting to the first one that arrives. `on` takes a condition as well as an event type, and `event<PlayerReady>(2)` is met once the step has seen two `PlayerReady` events, counted since the step was entered. In the example below, a step waits for both players in the lobby from [Sagas](/docs/layer-1/sagas/#the-flow-dsl) to ready up before it advances. It needs no new correlation, because the lobby's `correlateAll` already covers `PlayerReady`:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -66,7 +66,7 @@ A step can also give each outcome its own branch and its own reaction. In the ex
   </TabItem>
 </Tabs>
 
-`awaiting-decision` completes the moment either branch is satisfied. `event<Approved>(2)` matches once two `Approved` events have arrived since the step was entered, and `event<Rejected>()` is the same call with its count left at the default of one, so it matches on the first `Rejected`. Branches are tried in the order you declared them and the first satisfied one wins. When each outcome needs a different reaction, give it its own branch, and the declaration order is what decides which one runs if both are satisfied at once.
+`awaiting-decision` completes the moment either branch is satisfied. `event<Approved>(2)` matches once two `Approved` events have arrived since the step was entered, and `event<Rejected>()` is the same call with its count left at the default of one, so it matches on the first `Rejected`. When each outcome needs a different reaction, give it its own branch.
 
 `anyOf` combines several conditions into one that is satisfied as soon as any of them is, and `allOf` is its counterpart, satisfied only once every condition it lists is. `event(...)`, `allOf`, and `anyOf` nest to any depth, so a step can combine a count with an alternative by putting one inside the other. In the example below, `packing` completes once two items are packed and either a courier is assigned or a pickup slot is scheduled:
 
@@ -136,9 +136,9 @@ Use `anyOf` when the alternatives share a reaction. A reaction cannot find out w
   </TabItem>
 </Tabs>
 
-A classic `on<T>` branch has its own way of testing event data, an `onlyIf` guard, a predicate over the arriving event and everything the instance has kept so far. The branch fires only when its event type matches and the guard is also true.
+An `on<T>` branch has its own way of testing event data, an `onlyIf` guard, a predicate over the arriving event and everything the instance has kept so far. The branch fires only when its event type matches and the guard is also true.
 
-A step's branches are not only conditions, either. A plain `on<T>` branch and an `on(condition, ...)` branch can be declared next to each other in the same step, so it can wait for one specific event and for a broader condition at the same time. Branches are tried in the order you declared them, and the earlier one wins when both are satisfied. In the example below, `collecting-payment` releases the goods the moment a single payment covers the total, through a classic guarded branch declared first. It also releases them once two installments of any size have arrived, through a condition branch declared second:
+One step can mix `on<T>` branches and condition branches, so it can wait for one specific event and for a broader condition at the same time. In the example below, `collecting-payment` releases the goods the moment a single payment covers the total, through an `on<T>` branch with a guard, declared first. It also releases them once two installments of any size have arrived, through a condition branch declared second:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -185,14 +185,14 @@ A step's branches are not only conditions, either. A plain `on<T>` branch and an
   </TabItem>
 </Tabs>
 
-A full payment that arrives as the second installment satisfies both branches. The condition branch sees two `PaymentReceived` events, and the classic branch's guard is also true, since that payment alone covers the total. The classic branch wins because it is declared first, so `collecting-payment` issues only `ReleaseGoods` and never reaches the condition branch below it.
+A full payment that arrives as the second installment satisfies both branches. The condition branch sees two `PaymentReceived` events, and the `on<T>` branch's guard is also true, since that payment alone covers the total. The `on<T>` branch wins because it is declared first, so `collecting-payment` issues only `ReleaseGoods` and never reaches the condition branch below it.
 
-The same test can be written either way. In the example below, `amount > 100` on `PaymentReceived` appears first as a guard on a classic branch, then as a condition, and both fire on the very first event that satisfies it:
+The same test can be written either way. In the example below, `amount > 100` on `PaymentReceived` appears first as a guard on an `on<T>` branch, then as a condition, and both fire on the very first event that satisfies it:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
     ```java
-    // As a guard on a classic branch
+    // As a guard on an on<T> branch
     .on(PaymentReceived.class,
             (payment, received) -> payment.amount() > 100,
             Continuation.end(),
@@ -207,7 +207,7 @@ The same test can be written either way. In the example below, `amount > 100` on
 
   <TabItem label="Kotlin">
     ```kotlin
-    // As a guard on a classic branch
+    // As a guard on an on<T> branch
     on<PaymentReceived>(then = end, onlyIf = { payment, _ -> payment.amount > 100 }) { payment ->
         issue(ReleaseGoods(payment.purchaseId))
     }
@@ -220,30 +220,31 @@ The same test can be written either way. In the example below, `amount > 100` on
   </TabItem>
 </Tabs>
 
-The guard here could have compared against `received.initiating<PurchaseStarted>().total` instead of a fixed number, the way `collecting-payment`'s guard above does. The condition version could not have written that same test, since its predicate only ever sees the one event it is testing. Four things differ between the two.
+The guard in this example could have compared against `received.initiating<PurchaseStarted>().total` instead of a fixed number, the way `collecting-payment`'s guard does. The condition version could not have written that same test, since its predicate only ever sees the one event it is testing. Three things differ between the two.
 
 1. A guard's predicate sees the arriving event and everything the instance has kept so far. A condition's predicate sees only the one event it is testing, so a test that needs another event, a running count, or the initiating event's own data has to be a guard.
 2. A guard is checked only when its own event type arrives. A condition is re-evaluated on every event the step receives, whatever type it is, because any of them could be the one that satisfies it.
-3. A classic branch's reaction can ask for the delivering event's `EventMetadata`, covered under [Event Metadata](/docs/layer-1/saga-correlation/#event-metadata) below. A condition branch's reaction never gets it.
-4. A guard never needs a name. A condition predicate does, but only on a flow that caps its steps, covered under [Counted Conditions](/docs/layer-1/saga-step-conditions/#counted-conditions-and-stepwindow) below.
+3. An `on<T>` branch's reaction can ask for the delivering event's `EventMetadata`, which [Saga correlation and filters](/docs/layer-1/saga-correlation/#event-metadata) describes. A condition branch's reaction never gets it.
 
-A pure test of one event's own contents that should combine, count, or survive a cap belongs in the condition. Everything else is a guard.
+A pure test of one event's own contents that should combine or count belongs in the condition. Everything else is a guard.
 
-Five things about a condition are easy to get wrong.
+### Condition rules
 
-1. Entering a step starts its events over from empty, and a `transitionTo` naming the step the saga is already in enters it again like any other target. So a classic branch that loops back on itself puts every condition declared next to it back to zero, however many matching events they had counted by then.
+1. Entering a step starts its events over from empty, and a `transitionTo` naming the step the saga is already in enters it again like any other target. So an `on<T>` branch that loops back on itself puts every condition declared next to it back to zero, however many matching events they had counted by then.
 2. A condition on the first step that names the start event's own type only counts events arriving after the start. The start event is what enters that step, so it never also counts towards it, and a condition built from the start type never fires on the delivery that created the instance.
-3. A condition cannot ask that an event is absent, and there is no negation to build such a question out of. `event(...)` only ever asks whether enough matching events have arrived, so a condition only ever gets closer to being satisfied as events arrive, never further away, and that is what lets it be checked afresh on each event instead of re-examining everything. A step's `timeout` is how you say an event did not arrive in time.
-4. `allOf` refuses two children that one event can satisfy at once. When the same `event(...)` appears under more than one child, `allOf(...)` throws `IllegalArgumentException` naming the type they share, and since a saga is normally declared at startup, that happens there rather than on a delivery. `allOf(event<A>(2), event<A>(3))` reads as five events and would be satisfied by three, and `allOf(event<A>(), anyOf(event<A>(), event<B>()))` reads as two and would be satisfied by one `A`. Ask for a single `event(type, count)` with the total instead. A supertype next to one of its subtypes stays legal, since `allOf(event<BaseEvent>(), event<A>())` is a reasonable way to ask for one `A` plus one event of any kind, and so do two predicates over the same type, since nothing can tell a copied predicate from a genuinely different test. `anyOf` allows a repeated alternative, because it is satisfied by exactly what it asks for.
-5. A predicate has to answer the same way every time it is handed the same event. The same event goes through it more than once, whenever a step works its conditions out from its events again and whenever a replay works through those events from the start, and one that reads the clock, a random source, mutable state or a remote service can answer differently the second time. That breaks the "once matched, always matched" rule the counting relies on, and it makes a replay reach a different outcome than the original run. Nothing can enforce this, so it is yours to keep.
+3. A condition cannot test for absence, and there is no negation to build such a test from. Use the step's `timeout` to say that an event did not arrive in time.
+4. `allOf` refuses two children that one event can satisfy at once. When the same `event(...)` appears under more than one child, `allOf(...)` throws `IllegalArgumentException` naming the type they share, and since a saga is normally declared at startup, that happens there rather than on a delivery. `allOf(event<A>(2), event<A>(3))` reads as five events and would be satisfied by three, and `allOf(event<A>(), anyOf(event<A>(), event<B>()))` reads as two and would be satisfied by one `A`. Ask for a single `event(type, count)` with the total instead.
 
-## What Each Callback Reads
+   A supertype next to one of its subtypes stays legal, since `allOf(event<BaseEvent>(), event<A>())` is a reasonable way to ask for one `A` plus one event of any kind. So do two predicates over the same type, since nothing can tell a copied predicate from a genuinely different test. `anyOf` allows a repeated alternative, because it is satisfied by exactly what it asks for.
+5. A predicate has to answer the same way every time it is handed the same event. The same event is passed to the predicate more than once, because a step counts its kept events again on every delivery and a replay works through all of them from the start. A predicate that reads the clock, a random source, mutable state or a remote service can answer differently the second time, which makes a replay reach a different outcome than the original run. It's important to keep in mind that nothing checks this for you.
+
+## What each callback reads
 
 A condition branch's reaction, a guard's `onlyIf` and a `timeout`'s reaction all read `ReceivedEvents`, and they do not all read the same events.
 
-A condition branch's reaction reads the events that arrived after the saga entered the step, not everything the instance has ever received. Those are the same events the branch's condition was checked against, so a `count` the reaction takes agrees with the count that fired it.
+A condition branch's reaction reads the events that arrived after the saga entered the step, not everything the instance has ever received. Those are the same events the branch's condition was checked against, so `received.count<T>()` in the reaction agrees with the count that fired the branch. [What a reaction reads](/docs/layer-1/sagas/#what-a-reaction-reads) lists the accessors.
 
-So a `count` or a `none` inside such a reaction answers for this step alone. In the example below, `awaiting-decision` follows a `triage` step, and its reaction asks whether any further changes were requested while it was waiting. The `ChangesRequested` that got the saga out of `triage` is not one of `awaiting-decision`'s events, so `none` stays true unless another one arrives during `awaiting-decision` itself:
+So `received.count<T>()` and `received.none<T>()` inside such a reaction answer for this step alone. In the example below, `awaiting-decision` follows a `triage` step, and its reaction asks whether any further changes were requested while it was waiting. The `ChangesRequested` that got the saga out of `triage` is not one of `awaiting-decision`'s events, so `none` stays true unless another one arrives during `awaiting-decision` itself:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -292,7 +293,7 @@ A guard's `onlyIf` and a `timeout`'s reaction read everything the instance has k
 
 `received.initiating<T>()` is the exception, reaching the start event whichever step you are in and whichever callback you are writing, so building a command from an id on the start event always works.
 
-## Counted Conditions and `stepWindow`
+## Counted conditions and `stepWindow`
 
 A condition declared in a step, such as
 
@@ -302,14 +303,14 @@ on(event<ReadingTaken>(2), then = end)
 
 is worked out from how many `ReadingTaken` events the step has received, and the step counts them again on every delivery. It can do that because it keeps every event it receives for as long as the instance stays in it, however many arrive.
 
-But sometimes a step receives far more events than the two it is waiting for. A sensor reporting every second fills `monitoring` with thousands of readings, and all of them are stored with the instance. The Spring MongoDB store warns once a waiting instance's retained events cross 1,000, since that is the count that starts pushing the saga document towards MongoDB's 16 MB limit. `stepWindow` is the limit on how many events each step records. There is no cap unless you set one, and the smallest you can set is 1:
+But sometimes a step receives far more events than the two it is waiting for. A sensor reporting every second fills `monitoring` with thousands of readings, and all of them are stored with the instance. `stepWindow` caps how many of the current step's own events are kept. There is no cap unless you set one, and the smallest you can set is 1:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
     ```java
     FlowSaga.<SensorEvent, RaiseAlarm>builder()
             .stepWindow(50)
-            // startsOn, correlateAll and the steps as above
+            // startsOn, correlateAll and the steps omitted
     ```
   </TabItem>
 
@@ -317,17 +318,37 @@ But sometimes a step receives far more events than the two it is waiting for. A 
     ```kotlin
     saga<SensorEvent, RaiseAlarm> {
         stepWindow(50)
-        // startsOn, correlateAll and the steps as above
+        // startsOn, correlateAll and the steps omitted
     }
     ```
   </TabItem>
 </Tabs>
 
+`SpringMongoSagaStateStore` logs a warning when an instance's retained events reach 1,000, since that is the count that starts pushing the saga document towards MongoDB's 16 MB limit. It doesn't warn again until the count has dropped below 1,000 and reached it once more. A saga running on a state store of your own gets no such warning.
+
 Once you set a cap, a step can no longer count its events over again, because the oldest ones are thrown away as new ones arrive. Occurrent keeps a running count for each `event(...)` check in the instance's state instead, and adds to it as matching events arrive.
 
-A step with a cap still completes on the same event it would have completed on without one. What the cap does change is what a guard, a reaction and a `timeout` get to read, because they only see the events the instance still has.
+A step with a cap still completes on the same event it would have completed on without one.
 
-[Delivery Contract](/docs/layer-1/saga-delivery/) goes through what each of them sees. It also covers `historyWindow`, which is a separate limit on how many of an earlier step's events an instance keeps after moving on.
+A cap does change what a guard, a condition branch's reaction and a `timeout` can read, because they see only the events the instance still has. A guard that counts `PaymentFailed` across a self-looping step needs its threshold to fit inside `stepWindow`.
+
+`historyWindow` is a separate limit on how many of an earlier step's events an instance keeps after moving on. [Retained events in a flow saga](/docs/layer-1/saga-delivery/#retained-events-in-a-flow-saga) describes it.
+
+`stepWindow` is applied on every delivery. An event counts toward the cap when its type is declared, meaning one of the flow's own `on(...)` branches or an `event(...)` check in a condition branch names it. A repeat of the type that started the instance counts too.
+
+An event of any other type is still retained, but it doesn't count toward the cap. `stepWindow` drops it only when the cap drops a counted event that arrived after it.
+
+For example, take `stepWindow(2)` and the events A, x, B, C, D, where x is of a type no step declares. C arriving drops A and keeps x. D arriving drops B, and x goes with it, because the kept events are always an unbroken run ending with the newest.
+
+`historyWindow` can drop an event that doesn't count toward the cap too. Once the flow has left the step the event arrived in, the event is part of the history kept from earlier steps, and a later transition can drop it the same as a counted one.
+
+Such an event reaches a flow saga only through a `replacementFilter` wider than the flow's own types, or a `CloudEventTypeMapper` that maps several domain types onto one CloudEvent type string. A `narrowingFilter` cannot let one in, because it only narrows the filter derived from the flow's types.
+
+A step that only receives events of types no step declares keeps growing with no limit from `stepWindow`, since none of those events count toward the cap.
+
+Set both `historyWindow` and `stepWindow` and, at any one moment, an instance keeps at most `historyWindow + 2 * stepWindow + 1` events of the types `stepWindow` counts. Events of any other type come on top of that. `stepWindow` is doubled because a transition keeps the events of the step being left so that step's reaction can read them, and the step being entered then fills its own cap before anything is dropped.
+
+Two things stay true at any cap of 1 or more. `received.initiating<T>()` reaches the start event, which is kept as the first retained event and never counts against the cap, and the event that fired a branch is the last element of `received.asList()`.
 
 When your application restarts, or you deploy a new version, Occurrent has to work out which check each stored count belongs to. It matches them on the event type and on a name you give the predicate, the `predicateId` argument. The name is needed because a lambda has no name of its own, so nothing about it would tell Occurrent that you changed what it tests:
 
@@ -380,8 +401,8 @@ step("monitoring") {
 }
 ```
 
-A new name does have a consequence for the instances already waiting in that step, since their count was kept under the old one. Occurrent counts the step's events again for those instances.
+A new name has a consequence for the instances already waiting in that step, since their count was kept under the old one. Occurrent counts the step's events again for those instances. That works as long as the cap has not thrown any of those events away, so an instance still inside the cap counts its kept events again and continues.
 
-That works as long as the cap has not thrown any of those events away, and the delivery fails once it has. [Delivery Contract](/docs/layer-1/saga-delivery/) covers that case and what to do about it.
+Once the cap has thrown events away, changing what a capped step waits on makes each instance in that step throw an `IllegalStateException` naming the step on its next delivery. That holds for an event type as well as for a predicate's name. Retrying does not help, because the events those counts would be rebuilt from are gone. Put the previous condition declaration back until those instances have moved on, or delete the instance if you don't need to keep it running.
 
 Changing only the count is safe and needs no new name. The stored count is how many events matched, not how many the check was waiting for, so it stays correct when you ask for a different number.
