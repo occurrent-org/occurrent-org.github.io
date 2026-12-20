@@ -12,7 +12,7 @@ import Dependency from "../../../../components/Dependency.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-By "non-durable" we mean implementations that don't store the checkpoint in a durable storage automatically. The datastore might do this automatically, or [checkpoint storage](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) might not be required for your use case. If the datastore doesn't support storing the checkpoint automatically, a subscription will typically implement the `org.occurrent.subscription.api.blocking.CheckpointAwareSubscriptionModel` interface (since these subscriptions need to be aware of the checkpoint).
+Non-durable models don't save the checkpoint for you. A subscription that needs the checkpoint typically implements `org.occurrent.subscription.api.blocking.CheckpointAwareSubscriptionModel`.
 
 These are the _non-durable_ [blocking subscription implementations](/docs/layer-0/blocking-subscriptions/):
 
@@ -30,10 +30,7 @@ MongoDB subscriptions use the [oplog](https://docs.mongodb.com/manual/core/repli
 * [In-Memory subscription](/docs/layer-0/blocking-subscription-models/#inmemory-subscription)
 
 
-Typically, if you want the stream to continue where it left off on application restart you want to store away the checkpoint. You can do this anyway you like, but for most cases you probably want to look into implementations of `org.occurrent.subscription.api.blocking.CheckpointAwareSubscriptionModel`. These subscriptions can be combined with a [checkpoint storage](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) implementation to store the checkpoint in a durable datastore.
-
-Occurrent provides a [utility](/docs/layer-0/durable-subscriptions/) that combines a `CheckpointAwareSubscriptionModel` and a `CheckpointStorage` (see [here](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage)) to automatically store the checkpoint\
-_after each processed event_. You can tweak how often the checkpoint should be persisted in the configuration.
+If you want the stream to continue where it left off after an application restart, store the checkpoint. Occurrent provides a [utility](/docs/layer-0/durable-subscriptions/) that combines a `CheckpointAwareSubscriptionModel` and a [`CheckpointStorage`](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) to store the checkpoint after each processed event. You can tweak how often the checkpoint is persisted in the configuration.
 
 ## Blocking subscription using the "native" Java MongoDB driver
 
@@ -135,11 +132,11 @@ SpringMongoSubscriptionModel can be imported from the "org.occurrent.subscriptio
 
 The "eventCollectionName" specifies the event collection in MongoDB where events are stored. Use the same collection as the `EventStore` implementation. The `TimeRepresentation.RFC_3339_STRING` passed as the third constructor argument must also be the one the `EventStore` uses. See [MongoDB time representation](/docs/stores/choosing-an-event-store/#mongodb-time-representation).
 
-Each subscription reads its change stream with a cursor of its own, on a thread from the model's executor. When the change stream fails, for example because the connection to MongoDB is lost, the model opens it again from the position the subscription had reached, and retries that with its `RetryStrategy`.
+Each subscription reads its own change stream on a thread from the model's executor. When the change stream fails, for example because the connection to MongoDB is lost, the model opens it again from the position the subscription had reached, and retries that with its `RetryStrategy`.
 
 If the "action" fails (i.e. the higher-order function you provide when calling `subscribe` throws an exception), you can retry it with [Spring Retry](https://github.com/spring-projects/spring-retry) or with the [Occurrent Retry Module](/docs/stores/retry/#retry-configuration-blocking). By default, all subscription models use the Occurrent retry module with exponential backoff, starting at 100 ms and going up to 2 seconds between retries, when reading, saving or deleting the checkpoint. You can customize this by passing an instance of `RetryStrategy` to the `SpringMongoSubscriptionModel` constructor.
 
-When the action still throws after the `RetryStrategy` gives up, the model opens the change stream again at the position before that event and delivers the event again, so the event isn't skipped.
+When the action still throws after the `RetryStrategy` gives up, the model opens the change stream again at the position before that event and delivers the event again.
 
 The same `RetryStrategy` decides how many times the model opens the change stream again. It counts every reopen since the subscription was started or resumed, including those after a lost connection. When it gives up, the model logs an error, and the subscription receives nothing more until you pause and resume it. With `RetryStrategy.none()` that happens the first time the action throws.
 
@@ -193,34 +190,37 @@ Note that you can provide a [filter](/docs/layer-0/blocking-subscriptions/#block
 
 ### Restart subscription when oplog lost
 
-When the oplog no longer has the history a subscription needs to resume, the subscription model can restart the subscription from the current time instead. This is automatic restart. This section uses `SpringMongoSubscriptionModel` as the example, but `NativeMongoSubscriptionModel` and the reactive `ReactorMongoSubscriptionModel` work the same way, with the same `restartSubscriptionsOnChangeStreamHistoryLost(true)` setting on their config.
-
-A subscription runs into this whenever it opens its change stream at a position the oplog no longer has. That happens when an application restarts with a subscription configured to start from such a position. It also happens when a subscription is resumed, or its change stream restarts, after being paused or disconnected for longer than the oplog keeps history. A subscription that hasn't handled an event yet gets the same handling.
-
-A subscription whose filter matches no events for a long time usually doesn't need automatic restart. When a read of the change stream returns no event for it, `SpringMongoSubscriptionModel` moves the subscription's position forward anyway (from 0.34.0), so a resume after a pause opens at a position the oplog still has. A [`DurableSubscriptionModel`](/docs/layer-0/durable-subscriptions/) wrapping the model also saves that position as the checkpoint once a minute, so a restart or a lease moving to another node resumes from it too.
-
-You still need automatic restart when:
-
-* the subscription was paused, the application was down, or no node held the subscription's lease, for longer than the oplog keeps history
-* no `DurableSubscriptionModel` wraps the model, and the subscription restarts from a position you stored yourself
-* the save is off (`neverSaveQuietPosition()`), or its interval (`saveQuietPositionEvery(Duration)`) is longer than the oplog keeps history
-* the persist predicate declined the last event before the subscription went quiet, as `EveryN` with `n` above 1 can, or the subscription started from a `StartAt` of your own and the predicate hasn't stored a position yet
-
-Automatic restart is off when you create the model yourself, because a subscription that restarts from the current time can miss events. That happens when the subscriptions run in a different process than the writes, and the event store gets many writes. It's safe when the subscription runs in the same process as the writes, as long as the subscription starts before the application accepts writes.
-
-To turn it on when you create the model yourself:
+When the oplog no longer has the history a subscription needs to resume, the subscription model can restart the subscription from the current time instead. This is automatic restart, and it is off when you create the model yourself. To turn it on:
 
 ```java
 var subscriptionModel = new SpringMongoSubscriptionModel(mongoTemplate, SpringMongoSubscriptionModelConfig.withConfig("events", TimeRepresentation.RFC_3339_STRING).restartSubscriptionsOnChangeStreamHistoryLost(true));
 ```
 
-With automatic restart turned off, the model logs an error and removes the subscription, so its id can be subscribed again.
+`NativeMongoSubscriptionModel` and the reactive `ReactorMongoSubscriptionModel` have the same `restartSubscriptionsOnChangeStreamHistoryLost(true)` setting on their config. With automatic restart off, the model logs an error and removes the subscription, so its id can be subscribed again.
 
-With automatic restart turned on and a [`DurableSubscriptionModel`](/docs/layer-0/durable-subscriptions/) wrapping the model, the position the subscription restarts from is stored as its checkpoint before the restart, unless another node has written the checkpoint with a newer lease. So a process restart before the next event doesn't open the change stream at the lost position again.
+It is off by default because a subscription that restarts from the current time can miss the events written before the restart. That can happen when the subscriptions run in a different process than the writes and the event store gets many writes. It isn't a risk when the subscription runs in the same process as the writes, as long as the subscription starts before the application accepts writes.
+
+A subscription runs into a lost position whenever it opens its change stream at a position the oplog no longer has. That includes a subscription that hasn't handled an event yet. These are the cases:
+
+* An application restarts with a subscription configured to start from such a position.
+* A subscription is resumed, or its change stream restarts, after being paused or disconnected for longer than the oplog keeps history.
+
+A subscription whose filter matches no events for a long time usually doesn't need automatic restart. When a read of the change stream returns no event for it, `SpringMongoSubscriptionModel` moves the subscription's position forward anyway (from 0.34.0), so a resume after a pause opens at a position the oplog still has. A [`DurableSubscriptionModel`](/docs/layer-0/durable-subscriptions/) wrapping the model also saves that position as the checkpoint, see [Quiet positions](/docs/layer-0/durable-subscriptions/#quiet-positions). A restart or a lease moving to another node then resumes from it too.
+
+You still need automatic restart when:
+
+| Situation | Why |
+| :- | :- |
+| The subscription was paused, the application was down, or no node held the subscription's lease, for longer than the oplog keeps history | The stored position is gone. |
+| No `DurableSubscriptionModel` wraps the model, and the subscription restarts from a position you stored yourself | Nothing moves the stored position forward. |
+| The save is off (`neverSaveQuietPosition()`), or its interval (`saveQuietPositionEvery(Duration)`) is longer than the oplog keeps history | The stored position can be older than the oplog. |
+| The persist predicate declined the last event before the subscription went quiet, or the subscription started from a `StartAt` of your own and no position is stored yet | No position has been saved for it. |
+
+With automatic restart turned on and a `DurableSubscriptionModel` wrapping the model, the position the subscription restarts from is stored as its checkpoint before the restart, unless another node has written the checkpoint with a newer lease. A process restart before the next event then doesn't open the change stream at the lost position again.
 
 When the lost position is the change-stream position a [catch-up subscription](/docs/layer-0/catch-up-subscription/#resuming-a-replay-from-a-stored-checkpoint) told live delivery to start from, the model passes the subscription to the catch-up, whichever way automatic restart is set. The catch-up replays again, and the model pauses the subscription instead of restarting or removing it.
 
-An alternative approach to restarting automatically is to use a [catch-up subscription](/docs/layer-0/catch-up-subscription/) and restart the subscription from an earlier date.
+An alternative to restarting automatically is a [catch-up subscription](/docs/layer-0/catch-up-subscription/) that restarts the subscription from an earlier date.
 
 ### Deferring startup<HeadingBadge text="Added in 0.32.0" />
 
@@ -234,15 +234,15 @@ var config = SpringMongoSubscriptionModelConfig
 var subscriptionModel = new SpringMongoSubscriptionModel(mongoTemplate, config);
 ```
 
-A subscription registered on a model created this way comes back paused, the same as if you'd called `stop()` right after construction. No change stream opens until you call `start()` or `resumeSubscription(id)` yourself.
+A subscription registered on a model created this way starts paused, the same as if you'd called `stop()` right after construction. No change stream opens until you call `start()` or `resumeSubscription(id)` yourself.
 
-`subscribe(..)` asks MongoDB for its current operation time on the model's executor, without waiting for the answer. A subscription from `StartAt.now()`, or with no `StartAt`, starts at that time. So it receives the events written from shortly after `subscribe(..)` returns, including those written before `start()`.
+A subscription from `StartAt.now()`, or with no `StartAt`, receives the events written from shortly after `subscribe(..)` returns, including those written before `start()`. `subscribe(..)` asks MongoDB for its current operation time on the model's executor without waiting for the answer, and the subscription starts at that time.
 
 Use `autoStartup(false)` to bring subscriptions up under your own control, behind a leader election or a health check for example, or in a test that wants to choose which subscriptions actually run before the context finishes starting.
 
 ## Tuning the MongoDB change stream<HeadingBadge text="Added in 0.31.0" />
 
-Both blocking MongoDB subscription models let you tune the change stream they read from. Both options are opt-in. Leave them unset and the driver and server defaults apply.
+Both blocking MongoDB subscription models let you tune the change stream they read from. Both options are opt-in, and the driver and server defaults apply until you set them.
 
 `batchSize` sets how many change-stream documents the server returns per batch. A larger batch means fewer round trips to the server, which helps throughput on a high-volume subscription such as an outbox, and costs more memory per batch. Values in the low hundreds work well for high throughput, but the right number depends on your event size and load.
 
@@ -256,7 +256,13 @@ var config = NativeMongoSubscriptionModelConfig.withConfig()
 var subscriptionModel = new NativeMongoSubscriptionModel(database, "events", TimeRepresentation.DATE, executor, config);
 ```
 
-The two models don't offer the same options. `NativeMongoSubscriptionModel` has both. `SpringMongoSubscriptionModelConfig` has `maxAwaitTime` only:
+| Model | `batchSize` | `maxAwaitTime` |
+| :- | :- | :- |
+| `NativeMongoSubscriptionModel` | Yes | Yes |
+| `SpringMongoSubscriptionModel` | No | Yes |
+| `ReactorMongoSubscriptionModel` | No | No |
+
+`SpringMongoSubscriptionModelConfig` takes `maxAwaitTime`:
 
 ```java
 var config = SpringMongoSubscriptionModelConfig
@@ -265,8 +271,6 @@ var config = SpringMongoSubscriptionModelConfig
 ```
 
 Use `NativeMongoSubscriptionModel` when you need `batchSize`.
-
-`ReactorMongoSubscriptionModel` offers neither.
 
 ## InMemory subscription
 
@@ -302,7 +306,7 @@ Then you can use it like this:
   </TabItem>
 </Tabs>
 
-By default this model refuses a subscription filter on the event `data` payload. Pass a `DataFieldReader` to its constructor to give it one, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
+By default this model throws `UnsupportedOperationException` for a subscription filter on the event `data` payload. Pass a `DataFieldReader` to its constructor to give it one, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
 
 :::tip[Using Spring Boot?]
 The starter turns automatic restart on. See [What the starter configures](/docs/spring-boot/what-the-starter-configures/#restarting-when-the-oplog-is-lost).

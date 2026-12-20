@@ -51,13 +51,13 @@ To fence, pass `strategy::fencingToken` as an extra constructor argument to whic
 
 The model calls that function right before every checkpoint write. When it returns a number, the model saves the checkpoint with the condition `notOlderThan(number)`. When it returns empty, or when you passed no function, the write is unconditional.
 
-The model doesn't check whether your `CheckpointStorage` can evaluate a condition. The Spring Boot starter checks that at startup, and nothing checks it when you wire the models yourself. The model also doesn't catch or retry a refused write.
+The model doesn't check whether your `CheckpointStorage` can evaluate a condition. The Spring Boot starter checks that at startup, and nothing checks it when you wire the models yourself.
 
 ## Refused writes
 
 A refused checkpoint write doesn't stop the application. `save` throws `CheckpointWriteConditionNotFulfilledException`, the exception comes out of the event handler, and the position of the event that triggered the write isn't recorded.
 
-Neither MongoDB subscription model retries it, because a lease that has moved on never succeeds on a later attempt. Within one lease period the strategy's lease refresh finds that this node no longer holds the lease and pauses the consumer.
+The model doesn't catch or retry a refused write, and neither does either MongoDB subscription model. Once another node holds the lease, every retry is refused. Within one lease period the strategy's lease refresh finds that this node no longer holds the lease and pauses the consumer.
 
 The node that took over reads the checkpoint the refused write didn't update, and gets every event from there again. Delivery is at-least-once, as for every subscription model, so a handler still has to cope with running twice.
 
@@ -75,52 +75,22 @@ The node that took over reads the checkpoint the refused write didn't update, an
 
 ## Implementing CheckpointStorage
 
-If you implement `CheckpointStorage` yourself, on the blocking interface or its reactor twin, your implementation stops compiling against 0.33.0, because `save` gains a third argument and the interface gains a `writeVersion` method. In Java, run the `org.occurrent.UpgradeToOccurrent_0_33` OpenRewrite recipe first. It adds both methods to every implementation missing them, each marked with a `TODO [Occurrent 0.33 upgrade]` comment. A Kotlin implementer adds them by hand.
-
-A storage that can't evaluate conditions accepts only `any()`. The snippet below is what the recipe generates for a Java class with its own two-argument `save`, and what a Kotlin implementer writes by hand. `save` delegates `any()` to the existing two-argument write and refuses anything stronger, and `writeVersion` returns empty. Leave `evaluatesWriteConditions()` at its default of `false`:
-
-```java
-@Override
-public Checkpoint save(String subscriptionId, Checkpoint checkpoint, CheckpointWriteCondition condition) {
-    if (!(condition instanceof CheckpointWriteCondition.Any)) {
-        throw new UnsupportedOperationException("This storage cannot evaluate " + condition + ", only any() is supported.");
-    }
-    return save(subscriptionId, checkpoint); // your existing unconditional write
-}
-
-@Override
-public OptionalLong writeVersion(String subscriptionId) {
-    return OptionalLong.empty();
-}
-```
-
-Leave the snippet as it is. It is the permanent answer for a storage that can't evaluate a condition, not something to finish later.
-
-Occurrent's own MongoDB and Redis checkpoint storages evaluate every condition, Redis Cluster included. If your storage can too, the conformance suite in `occurrent-tck-subscription-blocking` checks two rules:
-
-* `any()` doesn't change the stored version.
-* `notOlderThan(version)` accepts when nothing is stored, so a checkpoint saved before conditions existed stays readable.
-
-You can also override `resolveFirstCheckpointRace(subscriptionId, candidate)`. `DurableSubscriptionModel` and `ManualStartSubscriptionModel` store a new subscription's first position with an `ifAbsent()` write. They call this method when that write is refused because a position is already stored. The reactor `CheckpointStorage` has the same method returning a `Mono`, and `ReactorDurableSubscriptionModel` calls it the same way.
-
-The default returns an empty `Optional` (an empty `Mono` on the reactor side), and the model may then refuse the registration with `StartPositionAlreadyPinnedException`. Override it only if your storage can compare the two positions and write the earlier one in one atomic step, and return the checkpoint that is stored afterwards. The MongoDB checkpoint storages do this as long as no delivery has moved the stored position.
+If you implement `CheckpointStorage` yourself, a storage that can't evaluate conditions accepts only `any()`, and a storage that can returns `true` from `evaluatesWriteConditions()`. [Your own checkpoint storage](/docs/extending/your-own-checkpoint-storage/) has the code to add and the conformance suite.
 
 ## Redis Cluster
 
-The fence works on Redis Cluster. `SpringRedisCheckpointStorage` keeps the checkpoint and its stored version in two keys, and Cluster rejects a script that touches keys in different slots. The version key's name includes a hash tag built from the checkpoint key's hash, so both keys are in the same slot. After the tag, the name includes a SHA-256 digest of the subscription id, so two ids under the same `{tenant}` hash tag still get their own version key.
+The fence works on Redis Cluster. `SpringRedisCheckpointStorage` keeps the checkpoint and its version in two keys that Cluster must place in the same slot. The version key's name includes a hash tag built from the checkpoint key's hash, followed by a SHA-256 digest of the subscription id, so two ids under the same `{tenant}` hash tag still get their own version key.
 
-Cluster hashes the whole id when it has no brace pair, an unmatched brace, or an empty pair like `{}`. For such an id that is empty or contains a closing brace, the Cluster-safe storage refuses a conditional write:
+Cluster hashes the whole id when it has no brace pair, an unmatched brace, or an empty pair like `{}`, and that placement can't work for a subscription id that is empty or contains a closing brace. For those ids the Cluster-safe storage refuses a conditional write:
 
 | Subscription id | `notOlderThan`, `ifAbsent` | `any()`, `delete` |
 | :- | :- | :- |
 | `""`, `"{}orders"`, `"a}b{c"` | `save` throws `IllegalArgumentException` | Accepted |
 | Any other id | Accepted | Accepted |
 
-`SpringRedisCheckpointStorage.forStandalone(RedisOperations)` has no such refusal, because a server that isn't Cluster has no slots to align. It writes a version key for these ids, which is the case when a standalone deployment later moves to Cluster with the same ids. `delete` removes such a stray version key when there is one. Don't build a Cluster deployment's storage with `forStandalone`, because a conditional write then fails with Redis's own `CROSSSLOT` error for those ids.
+`SpringRedisCheckpointStorage.forStandalone(RedisOperations)` has no such refusal, so it writes a version key for those ids, which `delete` removes. A standalone deployment that later moves to Cluster with the same ids can have such keys. Don't build a Cluster deployment's storage with `forStandalone`, because a conditional write for those ids then fails with Redis's own `CROSSSLOT` error. A Redis Cluster deployment with no `CompetingConsumerStrategy` is unaffected.
 
-`evaluatesWriteConditionsFor(subscriptionId)` is the per-id version of `evaluatesWriteConditions()`, for a storage whose answer depends on the id. It defaults to what `evaluatesWriteConditions()` returns. The Cluster-safe `SpringRedisCheckpointStorage` constructors return `true` overall and `false` for the refused ids. `forStandalone` returns `true` for those ids too. A Redis Cluster deployment with no `CompetingConsumerStrategy` is unaffected.
-
-[ADR 116](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0116-a-checkpoint-write-from-a-lease-that-has-moved-on-is-refused.md) has the full design. To upgrade a cluster that already runs competing consumers, see [Upgrading to 0.33.0](/docs/upgrading/0-33-0/#rolling-upgrade-from-0320). The [upgrade guide](https://github.com/johanhaleby/occurrent/blob/main/doc/migration/upgrading-to-0.33.0.md) covers implementing `CheckpointStorage` yourself in more detail.
+[ADR 116](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0116-a-checkpoint-write-from-a-lease-that-has-moved-on-is-refused.md) has the full design. To upgrade a cluster that already runs competing consumers, see [Upgrading to 0.33.0](/docs/upgrading/0-33-0/#rolling-upgrade-from-0320).
 
 :::tip[Using Spring Boot?]
 The MongoDB starter fences every checkpoint for you, and checks at startup that your `CheckpointStorage` can be fenced. See [What the starter configures](/docs/spring-boot/what-the-starter-configures/#checkpoint-fencing).

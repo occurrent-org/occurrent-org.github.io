@@ -60,7 +60,7 @@ Someone, either you as the client or the datastore, needs to keep track of this 
 
 ## Blocking subscription filters
 
-You can also provide a subscription filter, applied by the datastore, so events that don't match never reach your application, if you're only interested in certain events:
+If you only want certain events, pass a subscription filter. The datastore applies it, so other events never reach your application:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -76,7 +76,7 @@ You can also provide a subscription filter, applied by the datastore, so events 
   </TabItem>
 </Tabs>
 
-This will print each cloud event written to the event store, and has type equal to "GameEnded", to the console. The `filter` method is statically imported from `org.occurrent.subscription.StreamSubscriptionFilter` and `type` is statically imported from `org.occurrent.filter.Filter`. The `StreamSubscriptionFilter` is generic and should be applicable to a wide variety of different datastores. However, subscription implementations may provide different means to express filters. The MongoDB subscription models also accept MongoDB-specific filters:
+This prints each "GameEnded" event written to the event store to the console. The `filter` method is statically imported from `org.occurrent.subscription.StreamSubscriptionFilter` and `type` is statically imported from `org.occurrent.filter.Filter`. The `StreamSubscriptionFilter` is generic and should be applicable to a wide variety of different datastores. However, subscription implementations may provide different means to express filters. The MongoDB subscription models also accept MongoDB-specific filters:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -101,10 +101,10 @@ These filters also decide which event-store capability a subscription sees:
 | Filter | Wraps | Delivers |
 | :- | :- | :- |
 | `StreamSubscriptionFilter` | a plain `Filter` | Stream-written events. |
-| `AgnosticSubscriptionFilter.filter(...)` | a plain `Filter` | Matching events from every enabled capability, so stream-written and DCB-appended events together, with catch-up over the shared global `position`. Needs a store that has the DCB capability enabled. |
+| `AgnosticSubscriptionFilter.filter(...)` | a plain `Filter` | Matching events from every enabled capability, stream-written and DCB-appended together. Needs a store that has the DCB capability enabled. |
 | `DcbSubscriptionFilter.filter(...)` | a `DcbCriteria` | The DCB events matching it. |
 
-The capability-neutral [`@Subscription`](/docs/spring-boot/subscription-annotations/) annotation and [`subscriptions(...)`](/docs/layer-1/subscribing-to-domain-events/) DSL already deliver both on a dual-capability store, so you only use these filters when subscribing through a `SubscriptionModel` directly. See [Subscribing to DCB Events](/docs/layer-1/dcb-with-domain-events/#subscribing-to-dcb-events) for the DCB side.
+Catch-up with `AgnosticSubscriptionFilter` runs over the shared global `position`. The capability-neutral [`@Subscription`](/docs/spring-boot/subscription-annotations/) annotation and [`subscriptions(...)`](/docs/layer-1/subscribing-to-domain-events/) DSL already deliver both on a dual-capability store, so you only use these filters when subscribing through a `SubscriptionModel` directly. See [Subscribing to DCB Events](/docs/layer-1/dcb-with-domain-events/#subscribing-to-dcb-events) for the DCB side.
 
 ## Blocking subscription start position
 
@@ -146,11 +146,11 @@ It reads, writes and deletes the `Checkpoint` for a given subscription:
 | :- | :- |
 | `read(subscriptionId)` | Returns the stored `Checkpoint`. |
 | `save(subscriptionId, checkpoint, condition)` | Writes the checkpoint when the `CheckpointWriteCondition` is true for the stored version. |
-| `save(subscriptionId, checkpoint)` | An unconditional write, `any()`, that keeps the stored version as it is. Every subscription model in this library calls this overload, unless you wire up [checkpoint fencing](/docs/layer-0/checkpoint-fencing/) for competing consumers. |
+| `save(subscriptionId, checkpoint)` | An unconditional write, `any()`, that doesn't change the stored version. Every subscription model in this library calls this overload, unless you wire up [checkpoint fencing](/docs/layer-0/checkpoint-fencing/) for competing consumers. |
 | `delete(subscriptionId)` | Deletes the checkpoint. |
 | `exists(subscriptionId)` | Whether a checkpoint is stored at all. |
 | `writeVersion(subscriptionId)` | Reads back the version a condition is judged against. |
-| `evaluatesWriteConditions()` | Whether the storage accepts and refuses conditions for real. Defaults to `false`. Every storage Occurrent ships returns `true`. |
+| `evaluatesWriteConditions()` | Whether the storage can evaluate write conditions. Defaults to `false`. Every storage Occurrent ships returns `true`. |
 | `evaluatesWriteConditionsFor(subscriptionId)` | The per-id version of `evaluatesWriteConditions()`, and defaults to it. |
 
 The reactor `CheckpointStorage` has [more methods](/docs/layer-0/reactive-subscriptions/#reactive-subscription-checkpoint-storage). Occurrent ships with four pre-defined implementations:
@@ -175,26 +175,14 @@ Keeps `Checkpoint` instances in a `ConcurrentHashMap`, so they are gone once the
 
 <Dependency artifact="occurrent-subscription-inmemory" />
 
-Note that the two MongoDB implementations recognize their own checkpoint types (a change stream resume token and an operation time) and give them back as the same type, while every other type is stored as the string it reports and read back as a `StringBasedCheckpoint`. The Redis implementation does that to everything, including the two MongoDB types. So if you write code that reads a checkpoint back out of storage, rely on `Checkpoint.asString()` rather than casting to the type you saved.
+If you read a checkpoint back out of storage, use `Checkpoint.asString()` and don't cast to the type you saved. The two MongoDB implementations give back their own checkpoint types (a change stream resume token and an operation time) as the same type, and store every other type as the string it reports, which they read back as a `StringBasedCheckpoint`. The Redis implementation does that for everything, including the two MongoDB types.
 
 If you want to roll your own implementation (feel free to contribute to the project if you do) you can depend on the "blocking subscription API" which contains the `CheckpointStorage` interface:
 
 <Dependency artifact="occurrent-subscription-api-blocking" />
 
-You can also have Occurrent's own conformance suite check it for you. `occurrent-tck-subscription-blocking` contains `CheckpointStorageConformance`, an abstract JUnit 5 test class that all four implementations above run against. Extend it, supply a `CheckpointStorageFixture` that hands back a storage holding no checkpoints, and you get the whole contract asserted:
+[Your own checkpoint storage](/docs/extending/your-own-checkpoint-storage/) describes what to implement and how to check it against Occurrent's conformance suite.
 
-```java
-class MyCheckpointStorageTest extends CheckpointStorageConformance {
 
-    @Override
-    protected CheckpointStorageFixture createFixture() {
-        return new MyCheckpointStorageFixture();
-    }
-}
-```
-
-The fixture also declares whether your storage gives back a checkpoint of the same type it was handed, since both behaviours are allowed, and `CheckpointStorage` has no method that tells which one an implementation has.
-
-<Dependency artifact="occurrent-tck-subscription-blocking" scope="test" />
 
 Implementing your own event store or subscription model against Occurrent's conformance suites is covered in [Testing Your Own EventStore](/docs/extending/your-own-event-store/) and [Testing Your Own Subscription Model](/docs/extending/your-own-subscription-model/).

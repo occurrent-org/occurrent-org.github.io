@@ -43,7 +43,7 @@ The example below uses the three delete operations. It statically imports `strea
   </TabItem>
 </Tabs>
 
-Use these operations sparingly. You normally never want to remove events, but regulations such as GDPR can require you to delete an event or an entire event stream. Another reason is that you implement "closing the books" or [snapshots](/docs/layer-1/snapshots/) and don’t need the old events anymore.
+Use these operations sparingly. Remove events only when you have to. Regulations such as GDPR can require you to delete an event or an entire event stream. Another reason is that you implement "closing the books" or [snapshots](/docs/layer-1/snapshots/) and don’t need the old events anymore.
 
 There are other ways to meet a deletion requirement. You can encrypt personal data and throw away the key when the user no longer uses the service, or you can store personal data outside the event store.
 
@@ -67,6 +67,8 @@ There are other ways to meet a deletion requirement. You can encrypt personal da
   </TabItem>
 </Tabs>
 
-`updateEvent` keeps the values the store owns, whatever event your update function returns. Those values are the event's `position`, its DCB tags, its `streamId` and its `streamVersion`. The event `updateEvent` returns has the same values as the stored document.
+`updateEvent` ignores changes to the event's `position`, its DCB tags, its `streamId` and its `streamVersion`, whatever event your update function returns. The event `updateEvent` returns has the same values as the stored document.
 
+:::caution
 If you called `updateEvent` on a MongoDB event store running 0.33.0 or earlier, read [repairing events damaged before 0.34.0](/docs/upgrading/0-34-0/#repairing-events-damaged-before-0340) under upgrading to 0.34.0.
+:::

@@ -1,0 +1,52 @@
+---
+title: "Your own model under catch-up and competing consumers"
+description: "What a subscription model or competing consumer strategy of your own offers to work under the catch-up and competing consumer models."
+sidebar:
+  order: 5
+---
+
+Occurrent's catch-up and competing consumer models wrap another subscription model. This page is for you if the model underneath is one you wrote.
+
+## Under a catch-up model
+
+A catch-up model stores the live start, the position its wrapped model delivers from once the replay is done. It asks the wrapped model what to do in these cases, and a model of your own answers by implementing the interface that fits:
+
+| Case | What the wrapped model implements |
+| :- | :- |
+| The oplog or feed no longer has the stored live start | `CheckpointAwareSubscriptionModel.canResumeFrom(checkpoint)`. The default returns `true`, and a model that drops history should return `false` when it can't resume from `checkpoint`. |
+| The wrapped model loses the live start as it opens its feed | `HistoryLossReportingSubscriptions`. The catch-up takes the subscription over and replays again. |
+| A node resumes a subscription at a position another node's catch-up stored | `RepositionableSubscriptions`. |
+
+A model of your own that implements both `HistoryLossReportingSubscriptions` and `RepositionableSubscriptions` gets the same handling of a lost live start as the MongoDB models. Without them it handles a lost live start as it would without the catch-up.
+
+Without `RepositionableSubscriptions`, a resume that would replay throws an `IllegalStateException`. `resumeSubscription(id, startAt)` resumes at `startAt` and doesn't replay, so it works either way. The wrapped model must implement `RepositionableSubscriptions` itself or wrap a model that does.
+
+[ADR 146](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0146-a-catch-up-takes-over-a-live-start-the-wrapped-model-loses-as-it-opens.md) describes the takeover, including the limit of 4 replays in a row.
+
+## A reactor model with only the plain subscribe
+
+A reactor model of your own can implement only the plain `subscribe(filter, startAt)` that returns a `Flux` and does nothing until someone subscribes to it. If you wrap such a model in `ReactorDurableSubscriptionModel` and a reactor catch-up model, the catch-up has nothing to delegate the live half to, and the named `subscribe(..)` fails with this message:
+
+> `ReactorStreamCatchupSubscriptionModel` can only manage named subscriptions when the model it wraps manages them itself (implements `SubscriptionModel`). The wrapped `<your class>` only offers the plain (cold) `subscribe(filter, startAt)` primitive, so use that primitive directly, or wrap a model that manages named subscriptions.
+
+Implement the reactor `SubscriptionModel` on your model, as every model Occurrent ships does, and the composition uses its retry and validation. If you can't, subscribe to the catch-up model's `Flux` and manage delivery yourself.
+
+Only the named `subscribe(..)` calls fail on such a composition. `shutdown()` and `stop()` do nothing, `isRunning()` returns `false`, and cancelling an id the composition never knew is ignored. An application that never subscribes by name still starts, health-checks and shuts down. [ADR 101](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0101-a-durable-reactor-subscription-delegates-when-the-model-it-wraps-is-named.md) has the background.
+
+## Under a competing consumer model
+
+If you write the wrapped subscription model, don't hold a Java lock (`synchronized` or a `Lock`) while it calls the handler with an event. An event that waits for the lease keeps that lock, and every call that needs it waits with it, `isRunning(id)` among them, until this node holds the lease again or the competing consumer model lets the event through.
+
+These models hold no such lock:
+
+* `InMemorySubscriptionModel`
+* `NativeMongoSubscriptionModel`
+* `SpringMongoSubscriptionModel`
+* `DurableSubscriptionModel`
+* the blocking `CatchupSubscriptionModel`
+
+## Your own competing consumer strategy
+
+The competing consumer model calls `hasLock(subscriptionId, subscriberId)` on your strategy for every event of a competing subscription. Answer from what the strategy keeps in memory and don't ask a database, and return `false` once the lease could have expired. A `hasLock` that throws counts as `false`.
+
+The javadoc of `CompetingConsumerStrategy.hasLock` describes the contract, including the clock assumption of the MongoDB strategies. To check your strategy against the conformance suite, see [Competing consumer strategy conformance](/docs/extending/your-own-subscription-model/#competing-consumer-strategy-conformance).
