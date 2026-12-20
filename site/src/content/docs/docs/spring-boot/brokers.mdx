@@ -29,7 +29,9 @@ public class Application {
 occurrent.broker.rabbitmq.exchange=orders-exchange
 ```
 
-The starter never creates the `Connection`. `spring-boot-starter-amqp` doesn't supply one either, because it registers a Spring AMQP `ConnectionFactory`, which is a different type. Without a `Connection` bean the starter registers nothing and logs a `WARN` naming the missing bean.
+You must declare a `com.rabbitmq.client.Connection` bean. `spring-boot-starter-amqp` only provides a Spring AMQP `ConnectionFactory`. Without a `Connection` bean the starter registers nothing and logs a `WARN` naming the missing bean.
+
+### Sources
 
 Each source is built from a factory the starter registers, one queue per projection or saga:
 
@@ -41,21 +43,25 @@ RabbitMqDomainEventSource<OrderEvent> orderStatusSource(RabbitMqDomainEventSourc
 }
 ```
 
-`forQueue(..)` returns the same builder as `RabbitMqDomainEventSource.builder(..)`, with the connection, the destination resolver and every `source.*` property already applied. You can still override any of them before `build()`.
+`forQueue(..)` returns the same builder as `RabbitMqDomainEventSource.builder(..)`, with the connection, the destination resolver and every `source.*` property already applied. You can override any of them before `build()`.
 
-The factory doesn't register the source as a Spring bean, so nothing closes it for you. Declaring it as a `@Bean` with `destroyMethod = "close"`, as above, has Spring close it at shutdown.
+The factory doesn't register the source as a Spring bean, so nothing closes it for you. Declare it as a `@Bean` with `destroyMethod = "close"`, as above, to have Spring close it at shutdown.
 
-`RabbitMqCloudEventSourceFactory.forQueue(queue, pushModel)` is the CloudEvent-level factory. When `pushModel` feeds a `@Projection` or `@Saga` with `source = PUSH`, the `RabbitMqCloudEventSource` it builds checks whether that projection's or saga's catch-up is ready. Otherwise it treats the model as always ready. The factory sets `readinessSource(..)` for you to do this.
+`RabbitMqCloudEventSourceFactory.forQueue(queue, pushModel)` is the CloudEvent-level factory. For a push-fed `@Projection` or `@Saga` (`source = PUSH`), the factory sets `readinessSource(..)` so the source waits for that projection's or saga's catch-up. For any other push model the source is always ready.
 
-`declare-topology` is on by default, and makes a source declare its queue and bind its routing keys. With it on, a source needs the resolver to know which routing keys to bind. The starter's resolver is a `RabbitMqTopicExchangeDestinationResolver` on `occurrent.broker.rabbitmq.exchange`, and it needs a `CloudEventTypeMapper` bean, which the MongoDB starter supplies.
+`declare-topology` is on by default. A source then declares its queue and binds its routing keys, so it needs the resolver to know which keys to bind. The starter's resolver is a `RabbitMqTopicExchangeDestinationResolver` on `occurrent.broker.rabbitmq.exchange`, and it needs a `CloudEventTypeMapper` bean, which the MongoDB starter supplies.
 
-The same resolver backs the `CloudEventSink` bean, a `RabbitMqCloudEventSink`. The sink is built the first time something injects it, so an application that only consumes, with `declare-topology` off, needs no `exchange`.
+### Sink
 
-A source opens no channel until you build it, so an application that only publishes never calls `forQueue(..)`.
+The same resolver backs the `CloudEventSink` bean, a `RabbitMqCloudEventSink`. With a `CloudEventConverter` bean there's also a `RabbitMqDomainEventSink`.
 
-With a `CloudEventConverter` bean there's also a `RabbitMqDomainEventSink`.
+Sinks are built the first time something injects them, and a source opens no channel until you build it. A publish-only or consume-only application therefore needs only its half. An application that only consumes, with `declare-topology` off, needs no `exchange`, and one that only publishes never calls `forQueue(..)`.
+
+### Overriding
 
 Your own `CloudEventSink` or `DestinationResolver` bean replaces the starter's.
+
+### Properties
 
 [Configuration properties](/docs/spring-boot/configuration-properties/#rabbitmq-broker-starter) lists every property with its default. Each source property sets the builder method of the same name:
 
@@ -71,7 +77,7 @@ Your own `CloudEventSink` or `DestinationResolver` bean replaces the starter's.
 
 ## Kafka
 
-`occurrent-broker-kafka-spring-boot-starter` needs no client bean. Turn it on with `@EnableOccurrentKafkaBroker` and set the bootstrap servers:
+`occurrent-broker-kafka-spring-boot-starter` needs no client bean, and does nothing without `bootstrap-servers`. Turn it on with `@EnableOccurrentKafkaBroker` and set the bootstrap servers:
 
 ```properties
 occurrent.broker.kafka.bootstrap-servers=localhost:9092
@@ -80,15 +86,13 @@ occurrent.broker.kafka.topic=orders
 
 `topic` gives the sink a `KafkaSharedTopicDestinationResolver` on that topic. The factories are `KafkaDomainEventSourceFactory.forGroup(groupId, feed)` and `KafkaCloudEventSourceFactory.forGroup(groupId, pushModel)`, used the same way as the RabbitMQ ones.
 
-The sink is built the first time something injects it, and a source opens no consumer until you build it. So an application that only publishes never calls `forGroup(..)`, and one that only consumes never injects the sink. A source still needs `topic` to know which topic to read, unless you pass `bindings(..)` to its builder.
+As with RabbitMQ, a publish-only or consume-only application needs only its half. Sources read `topic` unless you pass `bindings(..)` to their builder.
 
-`forGroup(..)` sets `group.id` to the group you pass and `enable.auto.commit` to `false`. Any other Kafka client setting goes under `producer.additional-properties` or `consumer.additional-properties`, for example `occurrent.broker.kafka.consumer.additional-properties.max.poll.records=100`.
+`forGroup(..)` sets `group.id` to the group you pass and `enable.auto.commit` to `false`. Any other Kafka client setting goes under `producer.additional-properties` or `consumer.additional-properties`, for example `occurrent.broker.kafka.consumer.additional-properties.max.poll.records=100`. A `group.id` under `consumer.additional-properties` is ignored.
 
-A `group.id` under `consumer.additional-properties` is ignored.
+The sink and the sources check these settings the same way as when you build them yourself. The sink rejects an `acks` weaker than `all`, and a source fails to start if `enable.auto.commit` is on.
 
-The sink and the sources check these settings the same way as when you build them yourself. The sink refuses an `acks` weaker than `all`, and a source refuses to start if `enable.auto.commit` is turned on.
-
-[Configuration properties](/docs/spring-boot/configuration-properties/#kafka-broker-starter) lists every property with its default. The starter does nothing without `bootstrap-servers`. Each source property sets the builder method of the same name:
+[Configuration properties](/docs/spring-boot/configuration-properties/#kafka-broker-starter) lists every property with its default. Each source property sets the builder method of the same name:
 
 | Property under `occurrent.broker.kafka` | Sets |
 | - | - |

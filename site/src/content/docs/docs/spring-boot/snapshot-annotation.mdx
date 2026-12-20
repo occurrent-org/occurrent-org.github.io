@@ -46,6 +46,6 @@ Annotate a factory method that returns a `SnapshotView` with `@Snapshot` to decl
 | `everyNEvents` | Saves the snapshot at most once every n stream versions, or once every n events of the boundary for a DCB snapshot. The default `1` saves after every handled event. |
 | `mode` | `ASYNC` (the default) updates the snapshot from a catch-up subscription, then live. `SYNCHRONOUS` updates it on the write path, for read-your-writes. |
 
-The subscription that keeps the snapshot up to date is filtered to the event types the `SnapshotView` registers handlers for, derived as described in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/). If the `SnapshotView` registers a handler for a type listed as refused in that section, Spring Boot startup fails.
+The subscription that keeps the snapshot up to date is filtered to the event types the `SnapshotView` registers handlers for, derived as described in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/). Spring Boot startup fails if the `SnapshotView` registers a handler for a type that can't be filtered, as listed there.
 
 To use snapshots from code instead of the annotation, see [Snapshots](/docs/layer-1/snapshots/).

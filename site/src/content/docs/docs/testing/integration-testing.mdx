@@ -49,7 +49,7 @@ Events are still delivered on a background thread, so a test that writes and the
   </TabItem>
 </Tabs>
 
-`waitUntilAllEventsProcessed()` without an argument waits up to 10 seconds. Past the timeout it throws `IllegalStateException` naming the subscriptions still busy, so a wait that silently ran out can't fall through into the following assertion as if nothing had gone wrong. Only the in-memory model has this. A MongoDB change stream never reaches a point where everything written has definitely arrived, so a test against MongoDB still has to poll.
+`waitUntilAllEventsProcessed()` without an argument waits up to 10 seconds. Past the timeout it throws `IllegalStateException` naming the busy subscriptions. Only the in-memory model has this. A MongoDB change stream never reaches a point where everything written has definitely arrived, so a test against MongoDB still has to poll.
 
 ## Using the subscription life cycle
 
@@ -77,7 +77,7 @@ Under a [`ManualStartSubscriptionModel`](/docs/layer-0/subscription-life-cycle/#
 
 ## Opt-in subscription startup
 
-<a id="stopping-every-subscription-then-opting-in" />Pausing the subscriptions a test does not want works until somebody adds a subscription to the application. The new one then runs in every test that never mentioned it, and a test that used to pass can start failing for a reason nowhere in its own code.
+<a id="stopping-every-subscription-then-opting-in" />Pausing the subscriptions a test does not want works until somebody adds a subscription to the application. The new subscription then runs in every test and can break tests that never mention it.
 
 Instead, stop every subscription before each test, and let each test start the ones it needs. `occurrent-testing-junit-jupiter-blocking` is the JUnit 5 extension that does it:
 
@@ -90,7 +90,7 @@ Instead, stop every subscription before each test, and let each test start the o
 </dependency>
 ```
 
-It depends on JUnit and the blocking subscription API and nothing else, so it works without Spring and without a container. If your application is reactive, `occurrent-testing-junit-jupiter-reactor` is the twin, same class name, same methods, depending on the reactive subscription API instead:
+It depends only on JUnit and the blocking subscription API, so it works without Spring and without a container. If your application is reactive, `occurrent-testing-junit-jupiter-reactor` has the same class and methods and depends on the reactive subscription API instead:
 
 ```xml
 <dependency>
@@ -123,9 +123,11 @@ It depends on JUnit and the blocking subscription API and nothing else, so it wo
 Kotlin needs the `@JvmField`, or JUnit never picks the field up and every subscription stays live.
 :::
 
-`stop()` pauses every running subscription instead of cancelling it, which is what lets the extension bring them back one at a time.
+`stop()` pauses every running subscription rather than cancelling it, so the extension can resume them one at a time.
 
-`start(id)` waits until the subscription is listening before it returns, so a test can't race its own write. The wait defaults to 30 seconds on both stacks and fails naming the id that never started. Widen it with `OccurrentSubscriptionsExtension.withStartTimeout(Duration)` on infrastructure where that isn't enough.
+`start(id)` waits until the subscription is listening before it returns, so a test can write right after it. The wait defaults to 30 seconds on both stacks and fails naming the id that never started. Widen it with `OccurrentSubscriptionsExtension.withStartTimeout(Duration)` on infrastructure where that isn't enough.
+
+Outside Spring, register your subscriptions once in `@BeforeAll`. Registering them in `@BeforeEach` fails on the second test with `Subscription <id> is already defined`. It would not work anyway, because JUnit runs an extension's `beforeEach` before any `@BeforeEach` method, so a subscription created there is never stopped.
 
 Each test starts the subscriptions it needs:
 
@@ -144,7 +146,7 @@ The extension also stops every subscription in `afterEach`, because Spring cache
 
 The two stacks differ only in waiting. On the reactive stack, resuming a subscription and clearing a checkpoint each return a `Mono`, and the extension blocks on them for you, so your test still calls `start(id)` and moves straight on to writing an event.
 
-If you also empty the database between tests, hand that to the same extension rather than registering a second one. It runs after every subscription is stopped and before any is resumed, which is the only order that works, and `clearingCheckpoints` takes care of the checkpoints:
+If you also empty the database between tests, hand that to the same extension rather than registering a second one. It runs after every subscription is stopped and before any is resumed, and `clearingCheckpoints` takes care of the checkpoints:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -206,6 +208,6 @@ If you also empty the database between tests, hand that to the same extension ra
 subscriptions.startAll();
 ```
 
-Both rest on the model being able to list its subscriptions, through `IntrospectableSubscriptions`. The in-memory, Spring MongoDB and native MongoDB models implement it, and so does the competing consumer model, which also reports a consumer still waiting for its lock. `CatchupThenPushSubscriptionModel` implements it too since 0.32.0, delegating to the live feed it wraps.
+Both rest on the model being able to list its subscriptions, through `IntrospectableSubscriptions`. The in-memory, Spring MongoDB and native MongoDB models implement it, and so does the competing consumer model, which also reports a consumer still waiting for its lock. `CatchupThenPushSubscriptionModel` implements it too (since 0.32.0), delegating to the live feed it wraps.
 
 If you name an id that does not exist, the failure lists the ids that do.

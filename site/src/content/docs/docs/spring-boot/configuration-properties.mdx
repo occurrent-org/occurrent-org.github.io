@@ -17,7 +17,7 @@ This page lists every `occurrent.*` property the starters read. Your IDE can als
 | `occurrent.event-store.capabilities` | `[STREAM]` | Which capabilities the event store has, `STREAM`, `DCB` or both. Adding `DCB` turns on the [Dynamic Consistency Boundary](/docs/layer-0/dcb-event-store/#enabling-dcb) beans. The set can't be empty. |
 | `occurrent.event-store.mongodb.collection` | `events` | The MongoDB collection events are stored in. |
 | `occurrent.event-store.mongodb.time-representation` | `DATE` | How time is stored in the CloudEvents, `DATE` or `RFC_3339_STRING`. |
-| `occurrent.event-store.stream.position` | on | Whether events written to a stream have a global [`position`](/docs/layer-0/cloudevents/#occurrent-cloudevent-extensions). Unset means on, unless the store finds an existing collection without positions and turns it off. `true` keeps it on even then, and `false` turns it off for a store without `DCB`. A store with `DCB` always writes it. |
+| `occurrent.event-store.stream.position` | on | Whether events written to a stream have a global [`position`](/docs/layer-0/cloudevents/#occurrent-cloudevent-extensions). Unset: on, unless the store finds an existing collection without positions. `true`: on even then. `false`: off, except for a store with `DCB`, which always writes it. |
 
 ## Application service and CloudEvent conversion
 
@@ -26,7 +26,7 @@ This page lists every `occurrent.*` property the starters read. Your IDE can als
 | `occurrent.application-service.enabled` | `true` | Whether the starter creates the [`ApplicationService`](/docs/layer-1/application-service/) beans. |
 | `occurrent.application-service.enable-default-retry-strategy` | `true` | Whether the application service retries when a write condition is not fulfilled. It backs off exponentially from 100 ms up to 2 s, and rethrows the original exception after 5 retries. |
 | `occurrent.cloud-event-converter.cloud-event-source` | none | The CloudEvent `source` the [converter](/docs/layer-1/cloudevent-conversion/) writes, a URN such as `urn:mycompany:mygame:game`. Think of it as the stream type or category. |
-| `occurrent.cloud-event-converter.time-precision` | `MILLIS` with `DATE` | A `ChronoUnit` the converter truncates the event time to. When it's unset and the time representation is `DATE`, which can't store more than milliseconds, the converter truncates to `MILLIS`. Otherwise it doesn't truncate the time. See [CloudEvent conversion](/docs/spring-boot/what-the-starter-configures/#cloudevent-conversion). |
+| `occurrent.cloud-event-converter.time-precision` | `MILLIS` with `DATE` | A `ChronoUnit` the converter truncates the event time to. Unset, it truncates to `MILLIS` only when the time representation is `DATE`, which can't store more than milliseconds. See [CloudEvent conversion](/docs/spring-boot/what-the-starter-configures/#cloudevent-conversion). |
 
 ## Subscriptions
 
@@ -34,11 +34,11 @@ This page lists every `occurrent.*` property the starters read. Your IDE can als
 | :- | :- | :- |
 | `occurrent.subscription.mode` | `auto` | Whether the starter creates and starts subscriptions. `auto` creates and starts them, `manual` creates them and lets you [start them yourself](/docs/spring-boot/starter/#deferring-subscription-startup), and `disabled` creates none. |
 | `occurrent.subscription.mongodb.collection` | `subscriptions` | The MongoDB collection checkpoints are stored in. |
-| `occurrent.subscription.mongodb.restart-on-change-stream-history-lost` | `true` | Whether a subscription restarts from the current time when the MongoDB oplog no longer has the history it needs to resume. It restarts from the current time, so it can miss events. See [Restarting when the oplog is lost](/docs/spring-boot/what-the-starter-configures/#restarting-when-the-oplog-is-lost). |
-| `occurrent.subscription.start-when-no-start-position-can-be-recorded` | `false` | Whether a durable subscription with no checkpoint starts anyway when the subscription model can't tell it where the event store is right now, for example on a shared MongoDB Atlas cluster. Without it, the subscription is refused when you create it. See [Unrecordable start positions](/docs/spring-boot/what-the-starter-configures/#unrecordable-start-positions). |
-| `occurrent.subscription.competing-consumer.fence-checkpoints` | `true` | **Blocking only.** Whether a checkpoint write includes the competing-consumer lease version, so that a node that has lost its lease can't move the checkpoint backward. It needs a `CheckpointStorage` that evaluates write conditions. See [Checkpoint fencing](/docs/spring-boot/what-the-starter-configures/#checkpoint-fencing). |
+| `occurrent.subscription.mongodb.restart-on-change-stream-history-lost` | `true` | Whether a subscription restarts from the current time when the MongoDB oplog no longer has the history it needs to resume. It can miss events. See [Restarting when the oplog is lost](/docs/spring-boot/what-the-starter-configures/#restarting-when-the-oplog-is-lost). |
+| `occurrent.subscription.start-when-no-start-position-can-be-recorded` | `false` | Whether a durable subscription with no checkpoint starts even when its start position can't be recorded, for example on a shared MongoDB Atlas cluster. By default, creating it fails. See [Unrecordable start positions](/docs/spring-boot/what-the-starter-configures/#unrecordable-start-positions). |
+| `occurrent.subscription.competing-consumer.fence-checkpoints` | `true` | **Blocking only.** Whether checkpoint fencing is on: a checkpoint write includes the competing-consumer lease version, so that a node that has lost its lease can't move the checkpoint backward. It needs a `CheckpointStorage` that evaluates write conditions. See [Checkpoint fencing](/docs/spring-boot/what-the-starter-configures/#checkpoint-fencing). |
 | `occurrent.subscription.catchup-then-live.dedup-cache-size` | `10000` | How many recently delivered event ids a [`@Projection(source = PUSH)`](/docs/spring-boot/projection-annotation/#fed-by-a-push-source) remembers, to remove the duplicates where the catch-up and the live feed overlap. |
-| `occurrent.subscription.catchup-then-live.max-buffered-events` | `100000` | How many events from the push feed may wait to be delivered before the projection fails. The starter doesn't slow the feed down. |
+| `occurrent.subscription.catchup-then-live.max-buffered-events` | `100000` | How many events from the push feed may wait to be delivered before the projection fails. The feed is not throttled. |
 
 ## Projections
 
@@ -48,11 +48,11 @@ These configure the store that records applied appends for [`@Projection(recordA
 | :- | :- | :- |
 | `occurrent.projection.applied-append.collection` | `appliedAppends` | The MongoDB collection recorded appends are stored in. |
 | `occurrent.projection.applied-append.retention` | `7d` | How long a recorded append is kept before a MongoDB TTL index deletes it. |
-| `occurrent.projection.applied-append.max-attempts` | `10` | How many times the store calls MongoDB for one read or write before it fails, at most 1000. |
+| `occurrent.projection.applied-append.max-attempts` | `10` | How many times the store calls MongoDB for one read or write before it fails. The upper bound is 1000. |
 | `occurrent.projection.applied-append.wait-backoff.initial` | `25ms` | How long `waitUntilApplied` waits before it checks again the first time. |
 | `occurrent.projection.applied-append.wait-backoff.max` | `250ms` | The longest wait between two checks. |
 | `occurrent.projection.applied-append.wait-backoff.multiplier` | `2.0` | What the wait is multiplied by after each check that found the append not yet applied. |
-| `occurrent.projection.applied-append.replay-poll.initial` | `200ms` | The first interval between the starter's checks of a projection that just registered, or that still has a catch-up or a clear pending. [`@Projection`](/docs/spring-boot/projection-annotation/#properties) describes what each check does. |
+| `occurrent.projection.applied-append.replay-poll.initial` | `200ms` | How soon the starter first checks a projection that has just registered or still has a catch-up or a clear pending. [`@Projection`](/docs/spring-boot/projection-annotation/#properties) describes what each check does. |
 | `occurrent.projection.applied-append.replay-poll.max` | `5s` | The longest interval between two checks. |
 | `occurrent.projection.applied-append.replay-poll.multiplier` | `2.0` | What the interval is multiplied by after each check that found nothing to do. |
 
@@ -64,7 +64,7 @@ All of these are **blocking only**.
 | :- | :- | :- |
 | `occurrent.saga.timer-poll-interval` | `15s` | How often a saga's timer poller looks for timeouts that are due. See [Running across multiple instances](/docs/layer-1/saga-delivery/#running-across-multiple-instances). |
 | `occurrent.saga.competing-consumer.enabled` | `true` | Whether only one instance of the application polls for due timers, using the shared competing-consumer lease. See [Several instances of a `@Saga`](/docs/spring-boot/saga-annotation/#several-instances-of-a-saga). |
-| `occurrent.saga.quarantine-after` | none | How long one saga instance may keep failing before it can be quarantined. Unset means quarantine is off. Zero or a negative duration stops the application from starting when it has a `@Saga`. See [Observing `@Saga` instances](/docs/spring-boot/saga-annotation/#observing-saga-instances). |
+| `occurrent.saga.quarantine-after` | none | How long one saga instance may keep failing before it can be [quarantined](/docs/layer-1/observing-sagas/#quarantined-instances). Unset means quarantine is off. Zero or a negative duration fails startup when the application has a `@Saga`. See [Observing `@Saga` instances](/docs/spring-boot/saga-annotation/#observing-saga-instances). |
 
 ## Kafka broker starter
 
@@ -74,8 +74,8 @@ All of these are **blocking only**.
 | :- | :- | :- |
 | `occurrent.broker.kafka.bootstrap-servers` | none | Kafka's `bootstrap.servers`, as a comma-separated string or a list. The sink and source factories are created only when it is set. |
 | `occurrent.broker.kafka.topic` | none | The topic the auto-configured `KafkaSharedTopicDestinationResolver` publishes to and subscribes to. You don't need it when you declare your own `DestinationResolver<KafkaDestination>`. |
-| `occurrent.broker.kafka.producer.additional-properties.<name>` | none | Any other Kafka producer setting, TLS and SASL included. The serializers are always overwritten, `acks` defaults to `all`, and any `acks` other than `all` or `-1` is refused. |
-| `occurrent.broker.kafka.consumer.additional-properties.<name>` | none | Any other Kafka consumer setting. `enable.auto.commit` defaults to `false` and any other value is refused. A `group.id` set here is ignored. |
+| `occurrent.broker.kafka.producer.additional-properties.<name>` | none | Any other Kafka producer setting, TLS and SASL included. The serializers are fixed. `acks` must be `all` or `-1`, and defaults to `all`. |
+| `occurrent.broker.kafka.consumer.additional-properties.<name>` | none | Any other Kafka consumer setting. `enable.auto.commit` must be `false`, which is also its default. A `group.id` set here is ignored. |
 | `occurrent.broker.kafka.sink.acknowledgement-timeout` | `5s` | How long the sink waits for Kafka to acknowledge a write. |
 | `occurrent.broker.kafka.sink.retry.initial` | `100ms` | The first delay when the sink retries a write. |
 | `occurrent.broker.kafka.sink.retry.max` | `2s` | The longest delay between two retries. |
@@ -113,7 +113,7 @@ All of these are **blocking only**.
 
 ## Deprecated properties
 
-These still work, and will be removed two releases after 0.34.0. You can set a deprecated key and its replacement together as long as they have the same value. If the values differ, startup fails with an error that names both keys and their values. The [Spring Boot starter](/docs/spring-boot/starter/) page says how to migrate.
+These still work, and will be removed two releases after 0.34.0. Setting a deprecated key and its replacement together is allowed only with equal values. Otherwise startup fails with an error that names both keys and their values. The [Spring Boot starter](/docs/spring-boot/starter/) page says how to migrate.
 
 | Deprecated property | Use instead |
 | :- | :- |

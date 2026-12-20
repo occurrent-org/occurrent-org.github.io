@@ -5,10 +5,10 @@ sidebar:
   order: 0
 ---
 
-This chapter is for you if you write your own event store or subscription model. Occurrent ships the same conformance test suites (the TCK, published as `occurrent-tck-*` artifacts) that its own implementations run against, so you can check that yours keeps the same contract.
+This chapter is for you if you write your own event store or subscription model. Occurrent ships the same conformance test suites (the TCK, published as `occurrent-tck-*` artifacts) that its own implementations run against, so you can verify that yours honors the same contract.
 
-The TCK has the same version number as Occurrent. A minor release can add suites or stricter assertions, so an upgrade can fail tests that passed before. Fix the implementation, or stay on your current Occurrent version. You can't hold the TCK back on its own, because each artifact is compiled against the runtime API of its own version.
+The TCK has the same version number as Occurrent. A minor release can add suites or stricter assertions, so an upgrade can fail tests that passed before. Fix the implementation, or stay on your current Occurrent version. Keep the TCK on the same version as Occurrent, because each TCK artifact is compiled against that version's API.
 
-Your fixture keeps compiling after a minor upgrade. A new fixture member always arrives as a `default` method, and where no sensible default exists, the default method throws an exception whose message names the method. Removing a member or a whole suite waits for a major release.
+Your fixture keeps compiling after a minor upgrade. New fixture members are `default` methods. If no sensible default exists, the default throws an exception that names the method. Members and suites are removed in major releases only.
 
-You can't turn off one group of tests while you fix something. To decline a contract, don't extend its suite, which anyone reading your test sources can see. Nothing inside the suites can skip.
+There is no switch to disable tests. To opt out of part of the contract, don't extend that suite. Anyone reading your test sources can see which suites you extend.

@@ -28,7 +28,7 @@ class ProjectionAnnotationTest {
 }
 ```
 
-One trap to watch out for is that `MongoDBContainer.getReplicaSetUrl()` with no argument always targets the database named `test`. You cannot append a suffix to the returned URL either, because MongoDB rejects dots in database names, so the name silently stays `test` and tests collide. When a test needs its own database, ask for it by name with `getReplicaSetUrl(String)`.
+`MongoDBContainer.getReplicaSetUrl()` always uses the database `test`, and you can't append a suffix to the URL because MongoDB rejects dots in database names. Tests that use the same container then collide. Use `getReplicaSetUrl(String)` when a test needs its own database.
 
 ## Wiring it into a Spring Boot test
 
@@ -71,11 +71,11 @@ One trap to watch out for is that `MongoDBContainer.getReplicaSetUrl()` with no 
   </TabItem>
 </Tabs>
 
-Since 0.33.0, the extension bean clears checkpoints on its own. It applies `clearingCheckpoints(..)` automatically when the context has exactly one `CheckpointStorage` bean, so an application with a single checkpoint store needs no further configuration. Your event store and subscription model are otherwise left as the application wires them, so the test runs against the same change streams, checkpoints and catch-up as production.
+With exactly one `CheckpointStorage` bean in the context, the extension clears checkpoints for you (from 0.33.0) by applying `clearingCheckpoints(..)`. Your event store and subscription model are otherwise left as the application wires them, so the test runs against the same change streams, checkpoints and catch-up as production.
 
 `@EnableOccurrentTesting` wires the extension for the module you added as a test dependency, `occurrent-testing-junit-jupiter-blocking`, `occurrent-testing-junit-jupiter-reactor`, or both. An application using both stacks at once gets two extension beans, one per stack, autowired by type.
 
-The extension stops every subscription model in the context, not just one, because some applications have more than one that needs stopping. On the reactive stack, a durable model and a `SynchronousSubscriptionModel` side by side is the ordinary case. Outside Spring, pass every model to `stoppedByDefault`, for example `stoppedByDefault(durableModel, synchronousModel)`.
+The extension stops every subscription model in the context. On the reactive stack, a durable model and a `SynchronousSubscriptionModel` side by side is the ordinary case. Outside Spring, pass every model to `stoppedByDefault`, for example `stoppedByDefault(durableModel, synchronousModel)`.
 
 `clearState = true` on `@EnableOccurrentTesting` deletes the documents in every collection before each test, by applying `clearingStateWith(..)` automatically. It needs `occurrent-testing-mongodb` and a `MongoTemplate` bean. It is `false` by default, since flushing is destructive and not every test wants it.
 
@@ -85,7 +85,7 @@ Configure the injected extension in an `@Autowired` method when:
 * The context has more than one `CheckpointStorage` bean, which the automatic checkpoint clearing leaves unresolved.
 * You want to delete fewer collections than `everyCollectionIn` does.
 
-The extension bean is prototype scoped, so don't take it as a method parameter, because that configures a different instance than the one the test registers. Configure the field instead, since Spring injects fields before methods:
+The extension bean is prototype scoped, so don't take it as a method parameter. That configures a different instance than the one the test registers. Configure the field, which Spring injects before methods:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -117,15 +117,14 @@ The extension bean is prototype scoped, so don't take it as a method parameter, 
   </TabItem>
 </Tabs>
 
-Your application registers its subscriptions at startup through its annotations, so a test never registers them itself. Outside Spring, register them once in `@BeforeAll`. Doing it in `@BeforeEach` fails on the second test with `Subscription <id> is already defined`, and would not work anyway, because JUnit runs an extension's `beforeEach` before any `@BeforeEach` method, so a subscription created there is never stopped.
+Your application registers its subscriptions at startup through its annotations, so a test doesn't register them itself. Outside Spring, see [Integration testing](/docs/testing/integration-testing/#using-the-subscription-life-cycle).
 
-`everyCollectionIn` deletes the documents rather than dropping anything.
+`everyCollectionIn` clears every collection in the database, including Occurrent's internal ones, by deleting the documents. It doesn't drop anything, and you shouldn't drop either:
 
-Dropping a collection or a database invalidates a live MongoDB change stream, and the subscriptions you resume afterwards then receive nothing. Stopping the model first does not save you, because it resumes from a position that points into a collection which no longer exists.
+* Dropping a collection or a database invalidates a live MongoDB change stream, and the subscriptions you resume afterwards receive nothing. Stopping the model first doesn't help, because it resumes from a position that points into a collection that no longer exists.
+* Dropping removes the unique indexes your event store creates when it is constructed. Spring caches the test context, so nothing constructs one again, and your optimistic-concurrency and duplicate-detection tests then pass without an index.
 
-Dropping also removes the unique indexes your event store creates when it is constructed, and only a new store brings them back. Spring caches the test context, so nothing constructs one again, and your optimistic-concurrency and duplicate-detection tests keep passing for the rest of the run with no index behind them. That failure never announces itself.
-
-`everyCollectionIn` takes no list of collections, because Occurrent writes to more of them than you are likely to remember:
+The collections it clears include:
 
 * the events
 * a stream position collection
@@ -133,20 +132,20 @@ Dropping also removes the unique indexes your event store creates when it is con
 * the checkpoint collection below
 * a competing consumer lease collection
 
-A list you maintain by hand stops covering one the day you switch a feature on. Use `collectionsIn(database, ..)` only when the database holds something a test has to keep, and `except(..)` to spare one collection from the flush.
+Use `collectionsIn(database, ..)` when the database holds something a test has to keep, and `except(..)` to spare one collection from the flush.
 
-For the one case deleting cannot serve, a test asserting that a collection or an index does _not_ exist, there is `droppingTheDatabaseIn(database)`. Nothing else should use it.
+Use `droppingTheDatabaseIn(database)` only for a test asserting that a collection or an index does _not_ exist.
 
-The checkpoints have to go too, which is what `clearingCheckpoints` is for. Resuming a subscription continues from its stored checkpoint, so a subscription left behind by an earlier test picks up whatever that test wrote while it was stopped, and the second test then sees events it never wrote. Clearing the events alone does not prevent this, because the checkpoint is what decides where the resume starts.
+Checkpoints have to be cleared too, which is what `clearingCheckpoints` is for. Resuming a subscription continues from its stored checkpoint, so a subscription left behind by an earlier test picks up whatever that test wrote while it was stopped, and the next test sees events it never wrote. Clearing the events alone doesn't prevent that. [Integration testing](/docs/testing/integration-testing/#using-the-subscription-life-cycle) shows the same setup outside Spring.
 
 `clearingCheckpoints` works through `CheckpointStorage` rather than a collection name, so it is right whether your checkpoints live beside the events or in Redis.
 
-`clearingCheckpointsFor(checkpointStorage, ids...)` takes the ids of subscriptions that aren't registered with the model yet when the test starts, for the same reason `start("someId")` sometimes needs an id the model hasn't registered.
+`clearingCheckpointsFor(checkpointStorage, ids...)` takes the ids of subscriptions that aren't registered with the model yet when the test starts.
 
 The in-memory subscription model does not have this problem. Events written while a subscription is stopped are dropped rather than queued, so there is nothing to catch up on when a later test starts it again.
 
 Keep at least one test where every subscription runs. When subscriptions are stopped by default, no test checks two subscriptions that react to the same event unless you start both.
 
-Every subscription still starts once while the application context boots, and is stopped again before the first test, so on MongoDB each subscription opens and closes one change stream per context. A JUnit extension runs after the context is refreshed, so nothing in the test can prevent that.
+Every subscription starts once while the application context boots and is stopped before the first test, so on MongoDB each subscription opens and closes one change stream per context.
 
-A subscription id that no longer exists throws `IllegalArgumentException` from `resumeSubscription`, so renaming one breaks the tests that named it instead of quietly leaving them asserting nothing.
+A subscription id that no longer exists throws `IllegalArgumentException` from `resumeSubscription`.

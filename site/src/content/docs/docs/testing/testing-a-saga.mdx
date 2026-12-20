@@ -9,7 +9,7 @@ import { TabItem, Tabs } from "@astrojs/starlight/components";
 
 `Saga.step(state, input)` runs `evolve` and then `react`, and returns the new state together with the effects that transition produced. `SagaRunner` calls it for every input, which is why a test can drive it directly. No clock, no scheduler, no store.
 
-The sagas below are the ones from [the Flow DSL](/docs/layer-1/sagas/#the-flow-dsl), and they are kept compiling as real tests in `dsl/saga-dsl/common/src/test`, so what you read here is what runs.
+The sagas below are the ones from [the Flow DSL](/docs/layer-1/sagas/#the-flow-dsl), and the snippets are compiled as tests in `dsl/saga-dsl/common/src/test`.
 
 Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch that ends the flow, so the saga completes. `start(...)` is a small test helper that applies the start event, shown under [Test setup](/docs/testing/testing-a-saga/#test-setup):
 
@@ -62,7 +62,7 @@ Start with a plain event. In the game lobby, a `PlayerJoined` takes a branch tha
   </TabItem>
 </Tabs>
 
-Effects are not only commands. Leaving a step whose timeout was started cancels that timer, and the cancellation is an effect like any other. A branch that issues no command therefore produces a `CancelTimeout` for the timer the step started, not an empty effects list.
+Leaving a step whose timeout was started cancels that timer, which is an effect too. A branch that issues no command therefore still produces a `CancelTimeout` for the timer the step started.
 
 `issuedCommands()` returns only the commands from the effects, so it is empty for a reaction that issued nothing even when the effects list is not. `stepTimer` from the flow DSL names the timer:
 
@@ -127,7 +127,7 @@ The step takes `SagaInput.timeout(...)` the same way it took `SagaInput.event(..
 
 An absolute `timeout(at = ...)` fires the same way.
 
-The deadline only tells `SagaRunner` when to fire the timer. Once it fires, the deadline doesn't affect what the saga does next, so a test never has to reach that instant to check the outcome.
+The deadline tells `SagaRunner` when to fire the timer. After that it doesn't affect what the saga does, so a test doesn't need to wait for the deadline.
 
 A timeout for a timer name the saga doesn't know does nothing. Test that case too, since it's what a typo in a `reactOnTimeout` name looks like.
 
@@ -236,7 +236,7 @@ A guard (an `onlyIf` predicate, see [Step conditions](/docs/layer-1/saga-step-co
 
 <a id="through-the-executor-once" />One test through `SagaRunner` checks that it subscribes, correlates events to instances, stores state and dispatches commands. Use the in-memory event store and subscription model, `SagaStateStore.inMemory()`, and a `CommandDispatcher` that collects into a list so you can assert on it.
 
-A timeout is the one case that genuinely needs time to pass here, and the poll interval is configurable so it does not need much. Shrink both the interval and the saga's own timeout. The `null` argument to `run` is the start position, where `null` means the subscription model's default:
+A timeout needs real time to pass, so shrink both the poll interval and the saga's own timeout. The `null` argument to `run` is the start position, where `null` means the subscription model's default:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -275,4 +275,4 @@ A timeout is the one case that genuinely needs time to pass here, and the poll i
   </TabItem>
 </Tabs>
 
-The [order-fulfillment example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/saga/order-fulfillment) runs exactly this, in both languages, with no Docker.
+The [order-fulfillment example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/saga/order-fulfillment) runs this test in both languages without Docker.
