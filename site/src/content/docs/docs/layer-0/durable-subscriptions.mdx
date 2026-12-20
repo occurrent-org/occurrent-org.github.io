@@ -61,7 +61,7 @@ If a predicate isn't enough, store the checkpoint yourself with the API of a [ch
 
 ## Quiet positions
 
-When the filter of a subscription matches no events for a long time, its stored checkpoint stays at the last event it handled. The oplog, the MongoDB log that the change stream reads from, keeps a limited amount of history and can drop that position while the subscription is still up to date. A resume after a pause, a lease handover between competing consumers, or a restart would then start from a position the oplog no longer has.
+When the filter of a subscription matches no events for a long time, its stored checkpoint stays at the last event it handled. The oplog, the MongoDB log that the change stream reads from, keeps a limited amount of history and can drop that position while the subscription is still up to date. A resume after a pause, another competing consumer taking over the lease, or a restart would then start from a position the oplog no longer has.
 
 To prevent that, `DurableSubscriptionModel` saves how far the wrapped model has read as the subscription's checkpoint whenever a read of the change stream returns no event for it. This page calls that position the quiet position, and the two settings below use the name.
 

@@ -12,7 +12,7 @@ import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
 Use a push subscription when your application receives its events from a message broker, such as RabbitMQ or Kafka, instead of reading them from the event store. The application that writes the events forwards them to the broker, and a listener in your application receives them.
 
-`org.occurrent.subscription.push.blocking.PushSubscriptionModel` doesn't read from an event store. Your listener hands it each event, and it passes the event to every registered subscription whose filter matches. It has no start position, checkpoint or replay.
+`org.occurrent.subscription.push.blocking.PushSubscriptionModel` doesn't read from an event store. Your listener passes it each event, and it passes the event to every registered subscription whose filter matches. It has no start position, checkpoint or replay.
 
 First include the dependency:
 
@@ -26,7 +26,7 @@ First include the dependency:
 
 This module adds no broker dependency, so you pick and wire up RabbitMQ, Kafka or anything else yourself. The `CloudEventConverter.toDomainEvent(...)` call inside the projection runner needs the extension attributes your handlers rely on, so make sure the pushed `CloudEvent` has at least `streamid` and `streamversion`, and `position` too if something downstream (such as a catch-up model) reads it.
 
-Because it matches entirely in memory, `new PushSubscriptionModel()` refuses a subscription filter on the event `data` payload. Pass a `DataFieldReader` to its constructor to give it one, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
+Because it matches entirely in memory, `new PushSubscriptionModel()` rejects a subscription filter on the event `data` payload. Pass a `DataFieldReader` to its constructor to give it one, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
 
 Because `PushSubscriptionModel` implements the same `Subscribable` interface as every other subscription model, it plugs into the [Subscription DSL](/docs/layer-1/subscribing-to-domain-events/), and into `ProjectionRunner` from Occurrent's `projection-dsl` module, unchanged:
 
@@ -87,7 +87,7 @@ Feeding the `PushSubscriptionModel` straight from an event store's writes is sup
 
 The `PushSubscriptionModel` keeps no record of which events a subscription has handled. So with a durable event store, such as MongoDB, the subscription doesn't see the event if the application crashes after the write has committed but before the handler has run. Use a [durable subscription](/docs/layer-0/durable-subscriptions/) there, or forward the events to a broker and call `acceptOrDefer(CloudEvent)` from its listener.
 
-A handler that feeds another `PushSubscriptionModel` from inside its own subscription has to act on what `acceptOrDefer(..)` returns, because nothing redelivers an event that the other model refuses. For example, throw on anything but `DELIVERED` or `FILTERED`, so the outer handler fails instead of returning as if the event had been handled. Calling `accept(..)` there is no safer, since it also returns normally for an event no subscription takes, and while the model is stopped or the subscription is paused.
+A handler that feeds another `PushSubscriptionModel` from inside its own subscription has to act on what `acceptOrDefer(..)` returns, because nothing redelivers an event that the other model doesn't deliver. For example, throw on anything but `DELIVERED` or `FILTERED`, so the outer handler fails instead of returning as if the event had been handled. Calling `accept(..)` there is no safer, since it also returns normally for an event no subscription takes, and while the model is stopped or the subscription is paused.
 
 ## Observing pushed events<HeadingBadge text="Added in 0.34.0" />
 
@@ -172,7 +172,7 @@ Cancelling differs per stack:
 | Blocking | Deletes the marker before it cancels anything else. If the delete throws, the subscription stays as it was, paused or running, and you can call `cancelSubscription(id)` again. |
 | Reactor | Cancels the subscription right away. The `Mono<Void>` it returns completes once the marker is deleted. Wait for it when a restart must not skip the history, and call `cancelSubscription(id)` again if it fails. |
 
-Your own code starts the catch-up, so it also sees how it ends. On the blocking stack `CatchupProjectionFeed.catchUp()` returns when the replay has finished and throws when it fails. On the reactor stack the `Mono` it returns completes or errors instead. The blocking `DomainEventFeed` can also be asked at any time:
+Your own code starts the catch-up, so it can also observe how it ends. On the blocking stack `CatchupProjectionFeed.catchUp()` returns when the replay has finished and throws when it fails. On the reactor stack the `Mono` it returns completes or errors instead. The blocking `DomainEventFeed` can also be asked at any time:
 
 ```java
 boolean readyToServe() {
@@ -183,11 +183,11 @@ boolean readyToServe() {
 }
 ```
 
-`isReadyForLiveDelivery()` is `true` once the feed is live, and `refusesPermanently()` is `true` once its catch-up has failed. A replay that's still running answers `false` to both.
+`isReadyForLiveDelivery()` is `true` once the feed is live, and `refusesPermanently()` is `true` once its catch-up has failed. A replay that's still running returns `false` from both.
 
 ## Life cycle<HeadingBadge text="Added in 0.32.0" />
 
-Like every other subscription model, a `PushSubscriptionModel` can be stopped, started, paused per subscription, cancelled and shut down. No feed holds events back, so an event handed to `accept(..)` while the model is stopped, or a subscription is paused, never reaches that handler, and resuming doesn't replay it. `shutdown()` is one-way.
+Like every other subscription model, a `PushSubscriptionModel` can be stopped, started, paused per subscription, cancelled and shut down. No feed holds events back, so an event passed to `accept(..)` while the model is stopped, or a subscription is paused, never reaches that handler, and resuming doesn't replay it. `shutdown()` is one-way.
 
 This is the same contract [`SynchronousSubscriptionModel` runs on](/docs/layer-1/synchronous-subscriptions/#life-cycle). A test can [stop every subscription model in the application and opt back in per test](/docs/testing/integration-testing/#opt-in-subscription-startup), a `PushSubscriptionModel` included.
 
@@ -195,7 +195,7 @@ This is the same contract [`SynchronousSubscriptionModel` runs on](/docs/layer-1
 
 ## Feeding domain events instead of CloudEvents<HeadingBadge text="Layer 1" variant="tip" />
 
-If your listener already hands you domain events, for example because a broker message converter deserializes them for you, a projection that takes CloudEvents needs each event turned into a `CloudEvent` and back into a domain event, which is an extra serialize and deserialize for every event. Pass the domain events to the projection directly to skip that.
+If your listener already receives domain events, for example because a broker message converter deserializes them for you, a projection that takes CloudEvents needs each event turned into a `CloudEvent` and back into a domain event, which is an extra serialize and deserialize for every event. Pass the domain events to the projection directly to skip that.
 
 `Projections.domainEventFeed(projection, repository)` is the live-only feed. On the blocking stack it returns a `MaterializedView<E>`, and you call `update(event)` or `update(metadata, event)`. On the reactor stack it returns a `BiFunction<EventMetadata, E, Mono<Void>>`. Either way it applies a domain event straight into the read model:
 
@@ -266,18 +266,33 @@ Your listener passes each event to `acceptAndWait(event)` (called `accept(event)
 
 `catchUp()` starts holding live events before it reads the history. An event passed to `acceptAndWait(...)` during the replay waits in memory, and `acceptAndWait(...)` doesn't return, or its `Mono` doesn't complete, until the event is applied. Once the last replayed event is applied, the feed applies the held events in the order they arrived and then goes live. The same holds for a catch-up started on a feed that's already live.
 
-An event can arrive both ways, once from the replay and once from the listener. The feed compares the ids your id function returns, `OrderEvent::eventId` above, and skips a live event whose id the replay already applied. `acceptAndWait(...)` then returns normally, so the listener acknowledges the message as usual. Two options in `CatchupThenLiveOptions`, which you can pass to `create(...)`, control this:
+### Events that arrive twice
+
+An event can arrive both ways, once from the replay and once from the listener. The feed compares the ids your id function returns, `OrderEvent::eventId` above, and skips a live event whose id the replay already applied. `acceptAndWait(...)` then returns normally, so the listener acknowledges the message as usual.
+
+Two options in `CatchupThenLiveOptions`, which you can pass to `create(...)`, control this:
 
 | Option | Default | Meaning |
 | :- | :- | :- |
 | `dedupCacheSize` | 10000 | The number of replayed ids the feed remembers, so a copy that arrives after the feed went live is skipped too. It also remembers 10000 ids of events applied live, so a message the broker delivered again is skipped. An older copy is applied again, so applying an event twice must leave the read model unchanged. |
-| `maxBufferedEvents` | 100000 | How many events can wait to be applied. Once that many are waiting, the feed refuses the next one. On the blocking stack only events that arrive while the feed isn't live count, because a live event is applied on the calling thread. On the reactor stack every event the feed has taken in and not yet applied counts. |
+| `maxBufferedEvents` | 100000 | How many events can wait to be applied. Once that many are waiting, the next one fails with an `IllegalStateException`: `acceptAndWait(..)` throws it on the blocking stack, and the returned `Mono` errors with it on the reactor stack. On the blocking stack only events that arrive while the feed isn't live count, because a live event is applied on the calling thread. On the reactor stack every event the feed has taken in and not yet applied counts. |
 
-A listener you write yourself can call `acceptOrDefer(...)`, which doesn't wait for the catch-up. Once the feed is live it applies the event and returns `DELIVERED`. Before that, and while a replay runs, it returns `DEFERRED` right away and keeps the event nowhere. Don't acknowledge the message then. [Hand it back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) so it's delivered again. The [RabbitMQ and Kafka modules](/docs/stores/brokers/#consuming-from-a-broker) do this for you. Their details are on [the extending page](/docs/extending/push-feed-contract/#how-the-broker-modules-feed-a-domain-event-feed).
+### A listener that doesn't wait
 
-`acceptAndWait(...)` waits until the event is applied, so a caller that has nothing to deliver the event again needs it. A broker listener can call it too, for as long as the broker lets a message stay unacknowledged, covered in [acknowledging after `acceptAndWait(...)`](#acknowledging-after-acceptandwait).
+A listener you write yourself can call `acceptOrDefer(...)`, which doesn't wait for the catch-up.
 
-On the reactor stack, once the feed is live, the `Mono` that `acceptOrDefer(...)` returns errors with an `IllegalStateException` when 100000 events are already waiting to be applied, so [hand the message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) then too. It errors the same way when the projection itself calls it, or a callback such as `replayStarted()` does. Call `acceptAndWait(...)` there instead, as [feeding events from inside the projection](#feeding-events-from-inside-the-projection) shows. The blocking `acceptOrDefer(...)` doesn't reach that limit, since it applies a live event on the calling thread.
+| When it's called | What `acceptOrDefer(...)` does |
+| :- | :- |
+| The feed is live | Applies the event and returns `DELIVERED`. |
+| Before that, and while a replay runs | Returns `DEFERRED` right away and keeps the event nowhere. |
+
+On `DEFERRED`, don't acknowledge the message. [Return it to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) so it's delivered again. The [RabbitMQ and Kafka modules](/docs/stores/brokers/#consuming-from-a-broker) do this for you. Their details are on [the extending page](/docs/extending/push-feed-contract/#how-the-broker-modules-feed-a-domain-event-feed).
+
+`acceptAndWait(...)` waits until the event is applied, so use it when the caller has nothing to deliver the event again. A broker listener can call it too, for as long as the broker lets a message stay unacknowledged, covered in [acknowledging after `acceptAndWait(...)`](#acknowledging-after-acceptandwait).
+
+### The reactor limit
+
+On the reactor stack, once the feed is live, the `Mono` that `acceptOrDefer(...)` returns errors with an `IllegalStateException` when 100000 events are already waiting to be applied, so [return the message to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) then too. It errors the same way when the projection itself calls it, or a callback such as `replayStarted()` does. Call `acceptAndWait(...)` there instead, as [feeding events from inside the projection](#feeding-events-from-inside-the-projection) shows. The blocking `acceptOrDefer(...)` doesn't reach that limit, since it applies a live event on the calling thread.
 
 ## Acknowledging after `acceptAndWait(...)`
 
@@ -335,7 +350,7 @@ A projection or a view can call its own feed, for example to pass in an `OrderRe
 * Apply the effect in the projection itself, when only this read model needs it.
 * Write the event to the event store through your application service, when other parts of the system should see it too. It then reaches the feed like any other event.
 
-The feed doesn't store an event fed from inside the projection. It only applies it. A replay reads the event store, so it never sees that event, and a read model rebuilt from history doesn't have it. If you do call the feed from the projection, the two stacks differ:
+The feed doesn't store an event fed from inside the projection. It only applies it. A replay reads the event store, so it never reads that event, and a read model rebuilt from history doesn't have it. If you do call the feed from the projection, the two stacks differ:
 
 | Stack | What happens |
 | :- | :- |
@@ -355,7 +370,7 @@ Return the call as part of the `Mono` your function returns, as in the example b
     Function<OrderEvent, Mono<Void>> applyEvent = event -> {
         Mono<Void> applied = orderStatus.apply(event);
         if (event instanceof OrderPaid paid) {
-            // Part of the Mono applyEvent returns, so the feed knows the call comes from the projection
+            // Part of the Mono applyEvent returns, so the feed can tell the call comes from the projection
             return applied.then(feed.acceptAndWait(new OrderReadyToShip(paid.orderId())));
         }
         return applied;
@@ -371,7 +386,7 @@ Return the call as part of the `Mono` your function returns, as in the example b
     val applyEvent = Function<OrderEvent, Mono<Void>> { event ->
         val applied = orderStatus.apply(event)
         if (event is OrderPaid) {
-            // Part of the Mono applyEvent returns, so the feed knows the call comes from the projection
+            // Part of the Mono applyEvent returns, so the feed can tell the call comes from the projection
             applied.then(feed.acceptAndWait(OrderReadyToShip(event.orderId())))
         } else {
             applied

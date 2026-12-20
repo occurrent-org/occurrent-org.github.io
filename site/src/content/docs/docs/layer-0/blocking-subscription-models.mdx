@@ -198,7 +198,7 @@ var subscriptionModel = new SpringMongoSubscriptionModel(mongoTemplate, SpringMo
 
 `NativeMongoSubscriptionModel` and the reactive `ReactorMongoSubscriptionModel` have the same `restartSubscriptionsOnChangeStreamHistoryLost(true)` setting on their config. With automatic restart off, the model logs an error and removes the subscription, so its id can be subscribed again.
 
-It is off by default because a subscription that restarts from the current time can miss the events written before the restart. That can happen when the subscriptions run in a different process than the writes and the event store gets many writes. It isn't a risk when the subscription runs in the same process as the writes, as long as the subscription starts before the application accepts writes.
+It is off by default because a subscription that restarts from the current time can miss the events written before the restart. That can happen when the subscriptions run in a different process than the writes and the event store receives many writes. It isn't a risk when the subscription runs in the same process as the writes, as long as the subscription starts before the application accepts writes.
 
 A subscription runs into a lost position whenever it opens its change stream at a position the oplog no longer has. That includes a subscription that hasn't handled an event yet. These are the cases:
 
@@ -236,7 +236,7 @@ var subscriptionModel = new SpringMongoSubscriptionModel(mongoTemplate, config);
 
 A subscription registered on a model created this way starts paused, the same as if you'd called `stop()` right after construction. No change stream opens until you call `start()` or `resumeSubscription(id)` yourself.
 
-A subscription from `StartAt.now()`, or with no `StartAt`, receives the events written from shortly after `subscribe(..)` returns, including those written before `start()`. `subscribe(..)` asks MongoDB for its current operation time on the model's executor without waiting for the answer, and the subscription starts at that time.
+A subscription from `StartAt.now()`, or with no `StartAt`, receives the events written from shortly after `subscribe(..)` returns, including those written before `start()`. `subscribe(..)` requests MongoDB's current operation time on the model's executor without waiting for the response, and the subscription starts at that time.
 
 Use `autoStartup(false)` to bring subscriptions up under your own control, behind a leader election or a health check for example, or in a test that wants to choose which subscriptions actually run before the context finishes starting.
 

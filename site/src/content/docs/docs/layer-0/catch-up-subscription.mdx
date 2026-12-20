@@ -164,11 +164,11 @@ It's also possible to start from a specific `java.time.OffsetDateTime`, for exam
 
 Several events can share a time, so the replay includes the events stored at exactly that time. If you pass the time of the last event you handled, to continue where you left off, that event is delivered again.
 
-An event written at the moment the replay hands over to the wrapped model can be lost. To prevent that, the wrapped model starts at a position before the last event read from the history, so some events arrive twice.
+An event written at the moment the replay passes over to the wrapped model can be lost. To prevent that, the wrapped model starts at a position before the last event read from the history, so some events arrive twice.
 
 A `CatchupSubscriptionModel` keeps an in-memory cache that filters those duplicates away. The cache identifies each event by its id and source together, since CloudEvents only guarantees that the combination is unique. Its size is configurable with `CatchupSubscriptionModelConfig` and defaults to 100,000. If the cache is too small, duplicate events reach the wrapped model, so make your action safe to run twice on the same event.
 
-A catch-up from the beginning or from a position hands over on the global `position` (since 0.30.0). A catch-up from a specific point in time hands over on time, since a timestamp has no position to map to. With no valid start position, `StreamCatchupSubscriptionModel` and `DcbCatchupSubscriptionModel` throw an `IllegalStateException`, so configure one.
+A catch-up from the beginning or from a position switches to the wrapped model on the global `position` (since 0.30.0). A catch-up from a specific point in time switches on time, since a timestamp has no position to map to. With no valid start position, `StreamCatchupSubscriptionModel` and `DcbCatchupSubscriptionModel` throw an `IllegalStateException`, so configure one.
 
 A `CatchupSubscriptionModel` can be configured to store the checkpoint in the supplied storage (see example above) so that, if the application crashes during replay mode, it doesn't need to start replaying from the beginning again. Note that if you don't want checkpoint persistence during replay, you can disable this by doing `new CatchupSubscriptionModelConfig(dontUseCheckpointStorage())`.
 
@@ -209,13 +209,27 @@ The live start is there because a MongoDB event store reserves an event's positi
 
 A resume can deliver some events a second time. If your action isn't safe to run twice on the same event, use the CloudEvent id to recognize an event you've already handled.
 
-MongoDB keeps a limited oplog, so a stored live start can be gone when the catch-up resumes or when the replay is done. When the oplog no longer reaches the live start, the catch-up logs a warning, reads a new live start and replays again from the position where its replay first started. That delivers that part of the history a second time. After 4 replays in a row the catch-up fails with an `IllegalStateException` that names the subscription, and nothing goes live.
+### When the oplog no longer reaches the live start
 
-Make the oplog big enough to cover your longest rebuild, and the longest time a catch-up can stay stopped in the middle of a replay.
+MongoDB keeps a limited oplog, so a stored live start can be gone. Make the oplog big enough to cover your longest rebuild, and the longest time a catch-up can stay stopped in the middle of a replay.
 
-The oplog can also drop the live start just after the replay is done, while the MongoDB subscription model opens its change stream. The model then asks the catch-up what to do, whether or not `restartSubscriptionsOnChangeStreamHistoryLost` is set. The catch-up pauses the subscription and replays again with a new live start, and that replay counts toward the 4 in a row. `SpringMongoSubscriptionModel`, `NativeMongoSubscriptionModel` and `ReactorMongoSubscriptionModel` do this, also with a `DurableSubscriptionModel` or `ReactorDurableSubscriptionModel` between them and the catch-up. [Your own subscription model](/docs/extending/your-model-under-catch-up-and-competing-consumers/) can take part too.
+| When the live start is gone | What the catch-up does |
+| :- | :- |
+| At resume, or when the replay is done | Logs a warning, reads a new live start and replays again from the position where its replay first started. That delivers that part of the history a second time. |
+| Just after the replay is done, while the MongoDB subscription model opens its change stream | The model calls the catch-up, whether or not `restartSubscriptionsOnChangeStreamHistoryLost` is set. The catch-up pauses the subscription and replays again with a new live start. |
 
-A replay started this way has no caller to report a failure to. The blocking catch-up logs it at `ERROR` and replays again after up to 2 seconds. The reactor catch-up logs it at `ERROR`, and a subscription that the MongoDB model holds paused stays paused until you resume it, which replays again.
+Both replays count toward the same limit. After 4 replays in a row the catch-up fails with an `IllegalStateException` that names the subscription, and nothing goes live.
+
+`SpringMongoSubscriptionModel`, `NativeMongoSubscriptionModel` and `ReactorMongoSubscriptionModel` take part in the second case, also with a `DurableSubscriptionModel` or `ReactorDurableSubscriptionModel` between them and the catch-up. [Your own subscription model](/docs/extending/your-model-under-catch-up-and-competing-consumers/) can take part too.
+
+A replay started the second way has no caller to report a failure to:
+
+| Stack | On failure |
+| :- | :- |
+| Blocking | Logs it at `ERROR` and replays again after up to 2 seconds. |
+| Reactor | Logs it at `ERROR`. A subscription that the MongoDB model holds paused stays paused until you resume it, which replays again. |
+
+### Checkpoints and failures
 
 On the reactor stack the checkpoint from the replay stays stored after the catch-up goes live, until `ReactorDurableSubscriptionModel` stores the position of a live event or saves a position while no events arrive. A restart before then replays up to the same head again and goes live from the stored live start.
 
