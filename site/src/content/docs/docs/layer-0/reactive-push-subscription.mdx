@@ -23,7 +23,7 @@ First include the dependency:
 </dependency>
 ```
 
-Because it matches entirely in memory, `new PushSubscriptionModel()` refuses a subscription filter on the event `data` payload. Pass a `DataFieldReader` to its constructor to give it one, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
+Because it matches entirely in memory, `new PushSubscriptionModel()` rejects a subscription filter on the event `data` payload. Pass a `DataFieldReader` to its constructor to give it one, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
 
 Register it like any other `Subscribable`, for example with `ReactiveProjectionRunner` from Occurrent's `projection-dsl` module:
 
@@ -77,18 +77,45 @@ Feeding `accept(..)` from the write path of a durable event store, such as Mongo
 
 ## A handler that writes to its own subscription
 
-A handler behind a reactive `CatchupThenPushSubscriptionModel` that writes an event its own subscription takes doesn't wait for that event. The write returns once the event is queued, and the handler gets its events in the order it wrote them, after it has returned. Calling `acceptOrDefer(..)` on the model that feeds it completes with `NOT_DELIVERABLE`, so write through `accept(..)` there. If applying an event the handler wrote fails, the subscription fails as it does when a catch-up fails. To recover, cancel the subscription and subscribe again. The same advice as on the blocking model holds, so prefer to [apply the effect in the projection or write the event to the event store](/docs/layer-0/push-subscription/#feeding-events-from-inside-the-projection). [Push feed contract](/docs/extending/push-feed-contract/#a-reactive-handler-that-writes-to-its-own-subscription) has the exact rules, and [Push subscription failures](/docs/layer-0/push-subscription-failures/) covers what a failed feed does.
+A handler behind a reactive `CatchupThenPushSubscriptionModel` can write an event that its own subscription takes. The handler doesn't wait for that event. The write returns once the event is queued, and the handler receives its events in the order it wrote them, after it has returned.
 
-A handler that feeds another `PushSubscriptionModel` from inside its own subscription has to act on the outcome the `Mono` from `acceptOrDefer(..)` completes with, because nothing redelivers an event that the other model refuses. For example, fail with an error on anything but `DELIVERED` or `FILTERED`, so the outer handler fails instead of completing as if the event had been handled. Calling `accept(..)` there is no safer, since its `Mono` also completes normally for an event no subscription takes, and while the model is stopped or the subscription is paused.
+* Calling `acceptOrDefer(..)` on the model that feeds it completes with `NOT_DELIVERABLE`, so write through `accept(..)` there.
+* If applying an event the handler wrote fails, the subscription fails as it does when a catch-up fails. To recover, cancel the subscription and subscribe again.
+
+The advice from the blocking model holds here too: prefer to [apply the effect in the projection or write the event to the event store](/docs/layer-0/push-subscription/#feeding-events-from-inside-the-projection). [Push feed contract](/docs/extending/push-feed-contract/#a-reactive-handler-that-writes-to-its-own-subscription) has the rules in full, and [Push subscription failures](/docs/layer-0/push-subscription-failures/) covers what a failed feed does.
+
+### A handler that feeds another model
+
+A handler that feeds another `PushSubscriptionModel` from inside its own subscription has to act on the outcome that the `Mono` from `acceptOrDefer(..)` completes with, because nothing redelivers an event that the other model doesn't deliver. Fail with an error on anything but `DELIVERED` or `FILTERED`, so the outer handler fails instead of completing as if the event had been handled.
+
+```java
+pushModel.acceptOrDefer(cloudEvent)
+        .flatMap(outcome -> outcome == RoutingOutcome.DELIVERED || outcome == RoutingOutcome.FILTERED
+                ? Mono.<Void>empty()
+                : Mono.<Void>error(new IllegalStateException("CloudEvent not delivered: " + outcome)));
+```
+
+Calling `accept(..)` there is no safer, since its `Mono` also completes normally for an event no subscription takes, and while the model is stopped or the subscription is paused.
+
+### Observing pushed events
 
 The reactive model also takes an optional `PushObserver`, for the same reason as the [blocking model](/docs/layer-0/push-subscription/#observing-pushed-events). The constructor arguments, the six outcomes, and what happens when the filter or the observer itself throws are the same on both stacks. Two differences matter in practice:
 
 * The reactive `acceptOrDefer(CloudEvent)` returns a `Mono<RoutingOutcome>`, and the `Mono` does nothing until something subscribes to it. Subscribing to the same `Mono` twice observes the event twice, and delivers it twice if the subscription still accepts it.
 * Behind a `CatchupThenPushSubscriptionModel` whose replay is still running, the `Mono` that `accept(..)` returns completes only once the event has been applied, where the blocking `accept(..)` reports `DELIVERED` as soon as it has buffered the event. A full buffer or a failed replay fails that `Mono`, and a stopped catch-up completes it with the event dropped, as on the blocking side.
 
-The observer runs on the thread that subscribed to the returned `Mono` for `UNAVAILABLE`, `FILTERED` and a filter that threw. For the other outcomes it runs on whichever thread finished the event. A handler that fails with a checked exception is reported `DELIVERED`, like any other exception, and only an `Error` other than `AssertionError` from the handler skips the observer. An `InterruptedException` from the observer sets the interrupt flag on the thread it ran on, which a pooled Reactor worker clears before its next task.
+The observer runs on different threads depending on the outcome:
 
-The reactive `CatchupThenPushSubscriptionModel` automates the catch-up. Wrap it around the reactive `PushSubscriptionModel` with the reactive event store as the replay source, and register it through `ReactiveProjectionRunner`. The options, the handover and the handler-concurrency contract are the same as in [Replaying the event store before going live](/docs/layer-0/push-subscription/#replaying-the-event-store-before-going-live).
+| Outcome | Thread the observer runs on |
+| :- | :- |
+| `UNAVAILABLE`, `FILTERED`, and a filter that threw | The thread that subscribed to the returned `Mono` |
+| Any other | Whichever thread finished the event |
+
+A handler that fails with a checked exception is reported `DELIVERED`, like any other exception, and only an `Error` other than `AssertionError` from the handler skips the observer. An `InterruptedException` from the observer sets the interrupt flag on the thread it ran on, which a pooled Reactor worker clears before its next task.
+
+### Replaying before going live
+
+The reactive `CatchupThenPushSubscriptionModel` automates the catch-up. Wrap it around the reactive `PushSubscriptionModel` with the reactive event store as the replay source, and register it through `ReactiveProjectionRunner`. The options, the switch from replay to live events and the handler-concurrency contract are the same as in [Replaying the event store before going live](/docs/layer-0/push-subscription/#replaying-the-event-store-before-going-live).
 
 A running reactor replay can be stopped with `stopCatchUp()`, so shutting down doesn't wait for the whole history to be applied. Stopping the model itself also interrupts a running catch-up replay, as on the blocking stack.
 

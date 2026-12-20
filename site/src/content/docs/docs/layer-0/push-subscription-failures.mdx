@@ -126,7 +126,7 @@ A replayed event comes from the stored `CloudEvent`, so the catch-up has full me
 | `IllegalStateException` from `acceptAndWait(event)` | A projection keyed by metadata is fed through the metadata-less `acceptAndWait(event)`. The exception stops the event from being dropped under a null instance id. | Feed it with `acceptAndWait(metadata, event)`. |
 | `IllegalStateException` from `DomainEventFeed.acceptAndWait(..)` or `acceptOrDefer(..)` | No projection is registered on the feed. On the reactor stack the returned `Mono` fails with one. `catchUpAll()` refuses on a feed with no projection for the same reason. | Register a projection, or ask `feed.hasProjection()` first. |
 
-A listener acknowledges the broker message once `acceptAndWait` returns, so a refused event stays on the broker until a projection is registered. On the refusal your listener [hands the message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker), as for a `DEFERRED` message.
+A listener acknowledges the broker message once `acceptAndWait` returns, so a refused event stays on the broker until a projection is registered. On the refusal your listener [returns the message to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker), as for a `DEFERRED` message.
 
 Registration is deferred in manual mode (`occurrent.subscription.mode=manual` in Spring Boot) until `ManualStartPushSources.startAll()` runs. Until then the broker holds the backlog, as long as nobody acknowledges.
 
@@ -134,7 +134,7 @@ Registration is deferred in manual mode (`occurrent.subscription.mode=manual` in
 
 ## Feeding a `CloudEvent` to the feed
 
-A listener that receives a `CloudEvent` instead of a domain event, a broker consumer for example, hands it to `DomainEventFeed.acceptOrDeferCloudEvent(..)`. It returns a [`RoutingOutcome`](/docs/layer-0/push-subscription/#observing-pushed-events) that tells the listener whether to acknowledge the message:
+A listener that receives a `CloudEvent` instead of a domain event, a broker consumer for example, passes it to `DomainEventFeed.acceptOrDeferCloudEvent(..)`. It returns a [`RoutingOutcome`](/docs/layer-0/push-subscription/#observing-pushed-events) that tells the listener whether to acknowledge the message:
 
 ```java
 RoutingOutcome outcome = feed.acceptOrDeferCloudEvent(cloudEvent);

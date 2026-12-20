@@ -96,7 +96,7 @@ Now `filter` is statically imported from `org.occurrent.subscription.mongodb.Mon
 
 The `Filter` wrapped by a `StreamSubscriptionFilter` can also filter on a field inside the event's `data` payload with `Filter.data(...)`. See [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data) for what it matches and, on the in-memory and synchronous/push subscription models, what you need to configure for it to work.
 
-These filters also decide which event-store capability a subscription sees:
+These filters also decide which event-store capability a subscription uses:
 
 | Filter | Wraps | Delivers |
 | :- | :- | :- |

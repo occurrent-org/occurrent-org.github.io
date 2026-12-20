@@ -66,7 +66,7 @@ On the reactor stack, `IntrospectableSubscriptions` and `ReplayAwareSubscription
 
 | Interface | Blocking | Reactor | Adds | Reach it with |
 | :- | :- | :- | :- | :- |
-| `IntrospectableSubscriptions` | yes | yes | `subscriptionIds()`, every id the model knows, running or paused. `ReactorMongoSubscriptionModel`, `ReactorDurableSubscriptionModel`, `CatchupThenPushSubscriptionModel` and the reactive push and synchronous models implement it | `findIn(model)` (blocking) / `instanceof` (reactor) |
+| `IntrospectableSubscriptions` | yes | yes | `subscriptionIds()`, every id the model holds, running or paused. `ReactorMongoSubscriptionModel`, `ReactorDurableSubscriptionModel`, `CatchupThenPushSubscriptionModel` and the reactive push and synchronous models implement it | `findIn(model)` (blocking) / `instanceof` (reactor) |
 | `ReplayAwareSubscriptions` | yes | yes | `isCatchingUp(id)`, true only while that subscription is replaying history. `isRunning(id)` stays true throughout a replay. The catch-up models on both stacks implement it, including `CatchupThenPushSubscriptionModel` | `findIn(model)` (blocking) / `instanceof` (reactor) |
 | `RepositionableSubscriptions` | yes | yes | `resumeSubscription(id, startAt)`, resume at an explicit position instead of wherever the model stopped | `findIn(model)` |
 | `QuietPositionReportingSubscriptions` | yes | yes | `addQuietPositionListener(..)`, tells a listener the position a subscription has read to when a read returned no event for it, which a durable model [saves as the checkpoint](/docs/layer-0/durable-subscriptions/). The MongoDB models implement it | `findIn(model)` |
@@ -75,7 +75,7 @@ On the reactor stack, `IntrospectableSubscriptions` and `ReplayAwareSubscription
 | `CheckpointAwareSubscriptionModel` | yes | yes | `globalCheckpoint()`, on the reactor stack also `globalCheckpointAsOfNow()`, cloud events with a checkpoint you can store yourself, and `canResumeFrom(checkpoint)`, see below | declare the variable as this type, or cast, no `findIn(..)` probe, see below |
 | `Pushable` | yes | yes | `accept(cloudEvent)` / `accept(events)`. An `InMemoryEventStore` listener calls `accept(events)`, and a broker listener calls `PushSubscriptionModel.acceptOrDefer(cloudEvent)` instead, which `Pushable` doesn't declare | implemented directly by the blocking and reactive `PushSubscriptionModel`, declare or cast |
 
-`canResumeFrom(checkpoint)` returns `false` when the model no longer has the history back to that checkpoint, for example a MongoDB change-stream position older than the oldest entry in the oplog. It returns a `boolean` on blocking and a `Mono<Boolean>` on reactor, and returns `true` unless the model overrides it. A position catch-up, and the blocking time-based catch-up, call it when they resume from a stored checkpoint that holds a live start, before the resumed replay, and again once the replay is done, before it goes live.
+`canResumeFrom(checkpoint)` returns `false` when the model no longer has the history back to that checkpoint, for example a MongoDB change-stream position older than the oldest entry in the oplog. It returns a `boolean` on blocking and a `Mono<Boolean>` on reactor, and returns `true` unless the model overrides it. A position catch-up, and the blocking time-based catch-up, call it when they resume from a stored checkpoint that holds a live start (the change-stream position the wrapped model delivers from once the replay is done, see [Resuming a replay from a stored checkpoint](/docs/layer-0/catch-up-subscription/#resuming-a-replay-from-a-stored-checkpoint)), before the resumed replay, and again once the replay is done, before it goes live.
 
 `CheckpointAwareSubscriptionModel` and `Pushable` have no `findIn(model)` probe. Keep the variable typed as `CheckpointAwareSubscriptionModel` (or as the concrete model), because a wrapper doesn't pass checkpoint-awareness on. The models that implement `CheckpointAwareSubscriptionModel` are `NativeMongoSubscriptionModel`, `SpringMongoSubscriptionModel`, `DurableSubscriptionModel`, and their reactor equivalents.
 
@@ -91,7 +91,7 @@ Each of these wraps a `SubscriptionModel` and narrows what `subscribe(..)` accep
 
 ## Checkpoint fencing
 
-`CheckpointWriteVersionSource`, blocking only, supplies the version a model writes with each checkpoint. A model asks it right before every checkpoint write. A version that comes back is used as a not-older-than write condition. With no version, or no source, the write is unconditional. The source itself knows nothing about leases or competing consumers. Wiring `CompetingConsumerCheckpointWriteVersionSource` (backed by `CompetingConsumerStrategy::fencingToken`) into `DurableSubscriptionModel` and `CatchupSubscriptionModel` connects the two, so a node that lost its lock and kept writing can't overwrite a checkpoint a faster node already advanced, see [checkpoint fencing](/docs/layer-0/checkpoint-fencing/).
+`CheckpointWriteVersionSource`, blocking only, supplies the version a model writes with each checkpoint. A model calls it right before every checkpoint write. A version that comes back is used as a not-older-than write condition. With no version, or no source, the write is unconditional. The source itself has no notion of leases or competing consumers. Wiring `CompetingConsumerCheckpointWriteVersionSource` (backed by `CompetingConsumerStrategy::fencingToken`) into `DurableSubscriptionModel` and `CatchupSubscriptionModel` connects the two, so a node that lost its lock and kept writing can't overwrite a checkpoint a faster node already advanced, see [checkpoint fencing](/docs/layer-0/checkpoint-fencing/).
 
 ## `SubscriptionModelCapability`
 
@@ -131,7 +131,7 @@ The Kotlin extensions come from the same [Subscription DSL](/docs/layer-1/subscr
 
 1. The model that is checkpoint-aware, such as the raw Mongo model. `DurableSubscriptionModel` and `CatchupSubscriptionModel` (and their reactor equivalents) require a `CheckpointAwareSubscriptionModel` delegate, so each sits directly on one. `DurableSubscriptionModel` is checkpoint-aware too, which lets `CatchupSubscriptionModel` wrap it.
 2. Wrappers that need only a plain `SubscriptionModel`, such as `CompetingConsumerSubscriptionModel`. It isn't a `CheckpointAwareSubscriptionModel`, so `CatchupSubscriptionModel` can't wrap it.
-3. `ManualStartSubscriptionModel`, outermost. Withholding a subscription only works if nothing beneath it has already been handed the registration. Anywhere else, a catch-up layer below it would replay history to a handler nobody has started.
+3. `ManualStartSubscriptionModel`, outermost. Withholding a subscription only works if nothing beneath it has already received the registration. Anywhere else, a catch-up layer below it would replay history to a handler nobody has started.
 
 The outermost layer that implements a capability is the one `findIn(..)` returns, see [the `findIn(..)` probe](#wrapping-and-the-findin-probe).
 
