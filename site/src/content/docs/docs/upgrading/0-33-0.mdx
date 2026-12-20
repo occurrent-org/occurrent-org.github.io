@@ -7,7 +7,12 @@ sidebar:
 
 The `org.occurrent.UpgradeToOccurrent_0_33` recipe makes the mechanical changes for you. Run it before editing anything by hand.
 
-Two changes break compilation. `CheckpointStorage`, blocking and reactor both, gained a conditional write, so an implementation you wrote yourself has two more methods to implement, the three-argument `save` and `writeVersion`. Code that only calls the storage keeps compiling, because the two-argument `save` stays as a default that delegates to the new one. On a Java implementation the recipe adds both methods as placeholders, each marked with a review comment. The three-argument `save` delegates `any()` to your two-argument `save` and throws `UnsupportedOperationException` for a stronger condition. It always throws, even for `any()`, only when your class has no two-argument `save` of its own. `writeVersion` answers empty. On a Kotlin implementation you add them yourself.
+Two changes break compilation. `CheckpointStorage`, blocking and reactor both, gained a conditional write, so an implementation you wrote yourself has two more methods to implement, the three-argument `save` and `writeVersion`. Code that only calls the storage keeps compiling, because the two-argument `save` stays as a default that delegates to the new one. On a Java implementation the recipe adds both methods as placeholders, each marked with a review comment:
+
+* The three-argument `save` delegates `any()` to your two-argument `save` and throws `UnsupportedOperationException` for a stronger condition. If your class has no two-argument `save`, it throws for every condition, `any()` included.
+* `writeVersion` returns empty.
+
+On a Kotlin implementation you add them yourself.
 
 A saga timer's name is now a `TimerName` rather than a `String`, so constructing `SagaTimeout`, `StartTimeout`, `StartTimeoutAt` or `CancelTimeout` from a string name, or reading `timerName()` into a `String`, stops compiling. The recipe rewrites every construction it can prove and marks the rest.
 
@@ -31,9 +36,9 @@ A few behavior changes affect already-running code, with no compiler error to po
 
 ## Rolling upgrade from 0.32.0
 
-A rolling upgrade of a cluster that already runs competing consumers needs care. A node still on 0.32.0 releases its lease by deleting the lease document, so the next node to take the lease starts at version 0 again. A 0.33.0 node's checkpoint write then offers `notOlderThan(0)` against a checkpoint already saved with a higher version, and the write is refused.
+A rolling upgrade of a cluster that already runs competing consumers makes a subscription cycle until every node runs 0.33.0. A node still on 0.32.0 releases its lease by deleting the lease document, so the next node to take the lease starts at version 0 again. A 0.33.0 node's checkpoint write then offers `notOlderThan(0)` against a checkpoint already saved with a higher version, and the write is refused.
 
-The refusal repeats once for each version number the stored checkpoint is ahead. Each repeat takes one lease period and reruns whatever the handler did before the refusal. It continues until every node runs 0.33.0, and from then on the version keeps climbing instead of resetting.
+The refusal repeats once for each version number the stored checkpoint is ahead. Each repeat takes one lease period and reruns whatever the handler did before the refusal. It ends on its own once every node runs 0.33.0, because from then on the version keeps climbing instead of resetting.
 
 If a subscription keeps cycling and you want it to stop sooner, stop every node and call `CheckpointStorage.delete(subscriptionId)`, which clears the checkpoint and its stored version together. Then start all nodes with the same start position. The subscription starts fresh from that start. With a start at the present, the events since the deleted checkpoint are never delivered. With a start at the beginning, they are delivered again.
 
