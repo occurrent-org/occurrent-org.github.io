@@ -1,0 +1,168 @@
+---
+title: "Wrapping a model in ReactorDurableSubscriptionModel"
+description: "How ReactorDurableSubscriptionModel records start positions, cancels and delegates, for whoever writes the model or storage underneath it."
+sidebar:
+  order: 20
+modules: [occurrent-subscription-durable-reactor]
+---
+
+import HeadingBadge from "../../../../components/HeadingBadge.astro";
+
+This page is for you if you write the `CheckpointAwareSubscriptionModel` that `ReactorDurableSubscriptionModel` wraps, or a `ReactorCheckpointStorage` it stores checkpoints in. If you only use the durable model, [Reactive subscription models](/docs/layer-0/reactive-subscription-models/#durable-subscriptions-reactive) is enough.
+
+A wrapped model is either a named reactor `SubscriptionModel` or a model that only has the plain `subscribe(filter, startAt)`. That method returns a `Flux` and does nothing until something subscribes to it. The sections below call the second kind a plain-`Flux` model.
+
+## Recording the start position while the model is stopped
+
+A subscription registered while the model is stopped begins from where the feed was when it was registered. The durable model works out that position at registration and doesn't read it again in `start()`.
+
+Whether the position is written to the `CheckpointStorage` at registration depends on the wrapped model:
+
+| Wrapped model | When the position is stored |
+| :- | :- |
+| A named reactor `SubscriptionModel` (every shipped composition) | Once the wrapped model has taken the subscription, without waiting for it to start. A subscription that's registered and never started still has a checkpoint. |
+| A plain-`Flux` model | When the subscription starts. One that never starts has nothing stored. |
+
+A registration that asks for `StartAt.subscriptionModelDefault()` loses no event written while it waits to be started, in both cases. The blocking [`ManualStartSubscriptionModel`](/docs/layer-0/subscription-life-cycle/#starting-subscriptions-manually) gives the same guarantee.
+
+For `StartAt.now()` the two kinds differ:
+
+* A named wrapped model gets the subscription with `StartAt.now()` at the `subscribe(..)` call and works out the present itself, as described in [Reactive subscription start position](/docs/layer-0/reactive-subscriptions/#reactive-subscription-start-position).
+* For a plain-`Flux` model, the durable model begins from the position the wrapped model's `globalCheckpointAsOfNow()` returns for the `subscribe(..)` call. A subscription registered on a stopped model, or paused before it started, gets what was written after the call once it starts. The durable model repeats that read after each failure, with a delay that roughly doubles each time. The subscription doesn't start before the read returns. When the read returns nothing, the subscription opens its feed at `StartAt.now()` each time it starts.
+
+Returning what `globalCheckpoint()` returns from `globalCheckpointAsOfNow()` can make the durable model skip events written after its `subscribe(..)` returned.
+
+## When no start position can be read
+
+<a id="when-no-start-position-can-be-read" />When the start-position read fails at registration or returns nothing, `ReactorDurableSubscriptionModel` refuses the subscription, whether the model is running or stopped. The blocking `ManualStartSubscriptionModel` refuses a `null` position the same way.
+
+The read isn't repeated when the subscription starts. A read at that point returns wherever the feed has reached by then, and starting from there loses the events written in between. Falling back to `StartAt.now()` would lose them too, because a wrapped model applies a start position when it opens its feed, not when it receives one.
+
+Where the refusal comes out depends on the wrapped model:
+
+| Wrapped model | Where you see the refusal |
+| :- | :- |
+| A named model | `subscribe(..)` returns without waiting for storage. `waitUntilStarted()` on the returned subscription fails, and an `ERROR` is logged. |
+| A plain-`Flux` model | `subscribe(..)` can't throw. The refusal is logged at `ERROR` and reported on `waitUntilStarted()`, on the handle `resumeSubscription(..)` returns, and on the handle you got when you registered, once that registration asked for `StartAt.subscriptionModelDefault()` and storage has confirmed it holds nothing. |
+
+When storage can't be read, that handle keeps waiting, because the subscription may still start once storage answers.
+
+A refused subscription is dropped from the model when you start it, so getting it back means registering it again, not resuming it. One you never started keeps its id until `cancelSubscription(..)` releases it. `start(true)` still starts the other subscriptions.
+
+Two registrations are never refused by that read:
+
+* One that names its own `StartAt`, `StartAt.now()` included. It records no start position, because you've said where to begin.
+* One that already has a checkpoint stored. It begins from that checkpoint and starts even when the read couldn't answer.
+
+To start a registration whose read returns nothing, set `startWhenNoStartPositionCanBeRecorded(true)` on `ReactorDurableSubscriptionModelConfig`. [ADR 143](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0143-a-subscribe-stores-its-start-position-only-after-the-wrapped-model-accepted-it.md) has the reasoning. `ReactorMongoSubscriptionModel` returns nothing when the server refuses the `hostInfo` command, as a shared MongoDB Atlas cluster does. A read that fails is still refused. [Unrecordable start positions](/docs/layer-0/durable-subscriptions/#unrecordable-start-positions) explains what you risk by starting without a stored position.
+
+### Dynamic start positions
+
+A dynamic start position can return `StartAt.subscriptionModelDefault()`, and is then read for and refused the same way. When it does, `waitUntilStarted()` of the returned subscription fails on a refusal. When it doesn't, what the function throws depends on the wrapped model:
+
+| Wrapped model | When the function runs |
+| :- | :- |
+| A named model | Inside `subscribe(..)`, on the calling thread, so what it throws comes out of that call. The exception is a subscribe that takes over the delete of an earlier cancel after that delete has read the checkpoint (see [cancelling](#cancelling-and-subscribing-again)). |
+| A plain-`Flux` model | Once the subscription starts. A registration made while the model runs starts at once, so a refusal comes out on the handle `subscribe(..)` returned. For one made while the model is stopped, that handle waits, and the refusal comes out when `start(..)` or `resumeSubscription(..)` starts the subscription. |
+
+## Two nodes registering the same new subscription
+
+<a id="when-two-nodes-register-the-same-subscription" />A brand new subscription stores the position it starts from, and storage keeps only the first write of that position. [ADR 130](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0130-a-subscriptions-first-position-race-resolves-by-order-not-by-write-order.md) and [ADR 186](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0186-a-save-from-a-later-position-is-refused-once-a-start-position-moved-it-earlier.md) have the full reasoning.
+
+When two nodes register the same brand new subscription at the same moment, each reads its own start position and one of them stores it first. The other node can't confirm that the stored position is the one it read, so its registration is refused with `StartPositionAlreadyPinnedException`.
+
+Neither node can tell which of the two positions is earlier, so the subscription may skip the events written between them. Getting those events back means replaying that interval, which is only safe while the subscription isn't running on any node.
+
+| Situation | Result |
+| :- | :- |
+| The position was already stored when the node read it | The node uses it as it is, without a refusal. A node that joins a subscription another node already runs is unaffected. |
+| MongoDB `ReactorCheckpointStorage`, two nodes race | The node whose write reached storage second is refused only when delivery has already moved the stored position forward. Otherwise the storage keeps whichever position has the earlier operation time, and the node starts from that. |
+| One node alone, storage reads the position back from a MongoDB secondary that hasn't replicated the write yet | The same refusal. |
+| Storage retried a write whose answer it never heard | The retried write is refused too, but what it reads back is the position it wrote itself, so the registration completes. A re-issued write only ends in a refusal when the read back also fails or is served from behind the write. |
+
+Starting the node again takes whatever position storage holds by then. If the reader is still behind the write, it returns the same result every time, so use a reader that has seen the write.
+
+## Cancelling and subscribing again
+
+`cancelSubscription(..)` returns a `Mono<Void>` on every reactor `SubscriptionModel`, on `CancellableSubscriptions` (which they all extend), on `DcbSubscriptionModel` and on reactor `DcbSubscriptions.cancel(..)`.
+
+The cancel takes effect when you call the method, whether or not anything subscribes to the `Mono`. The `Mono` completes once the state stored for the id, such as a checkpoint or a catch-up marker, is deleted in the model you called and in every model it wraps. A catch-up marker is the record that a catch-up subscription has finished replaying.
+
+`ReactorDurableSubscriptionModel` deletes a cancelled subscription's checkpoint with `notOlderThan` and the version it read just before. A subscribe of the same id that comes while that delete runs writes the checkpoint back at a higher version, so the delete is refused or what it removed is stored again.
+
+* A subscribe of the id that comes earlier in the same process takes the delete over. One from `StartAt.subscriptionModelDefault()` then resumes from the cancelled subscription's checkpoint. The `Mono` completes once that subscribe has started, ended or written a checkpoint. When that subscribe fails, the `Mono` completes once the delete that goes ahead in its place has ended.
+* A subscribe of the id after the `Mono` completes starts as a new subscription, so wait for the `Mono` before you subscribe the id again.
+* A failed delete is retried until it succeeds, a subscribe of the id takes it over, or the model is shut down. The wait before a retry starts at 100 milliseconds, roughly doubles after each failure and stays under 5 seconds. The `Mono` doesn't complete before the retries end.
+* Over a wrapped model that manages named subscriptions, a subscribe of the id throws `DuplicateSubscriptionIdException` while the cancel the durable model sent that model is under way.
+* A subscribe with a dynamic start position that takes over a delete that has already read the cancelled subscription's checkpoint returns without calling the function. The durable model calls it on its own thread once storage holds that checkpoint again, and what it throws fails `waitUntilStarted()` of the subscription `subscribe(..)` returned.
+
+When the `Mono` fails, or the process ended before it completed, call `cancelSubscription(..)` again for the id. That also works in a new process that never subscribed the id.
+
+## Delegating to a named wrapped model<HeadingBadge text="Added in 0.32.0" />
+
+When the wrapped model is itself a named reactor `SubscriptionModel`, the durable model hands the subscription straight to it and doesn't drive the plain `Flux` itself. Everything the wrapped model does for a named subscription then applies:
+
+* An unsupported `SubscriptionFilter` is refused before the change stream starts.
+* A failing action is retried with the wrapped model's configured backoff, so the subscription doesn't end. `ReactorDurableSubscriptionModel` has no retry configuration for this path.
+
+A subscribe from `StartAt.subscriptionModelDefault()`, or from a dynamic start position that returns it, doesn't wait for storage. The durable model reads the stored checkpoint, or where the feed was at the call when none is stored. It hands the subscription to the wrapped model on its own thread once that read returns, and logs a `WARN` every 10 seconds while the read hasn't returned.
+
+A subscribe with a start position of its own, such as `StartAt.now()` or a checkpoint, is handed to the wrapped model at the call. A refusal of the wrapped model then comes out of `subscribe(..)`.
+
+For the first kind of subscribe, a failure after `subscribe(..)` has returned makes `waitUntilStarted()` on the returned subscription fail, and an `ERROR` is logged. That covers a refusal of the wrapped model (an unsupported filter, or an id it already holds once the subscription reaches it), a read that fails or returns nothing, and a start position that can't be recorded. The durable model records the start position only once the wrapped model has taken the subscription, so nothing is stored for the id when the wrapped model refuses.
+
+When the wrapped model is `ReactorMongoSubscriptionModel`, you can call such a subscribe on a thread that must not wait for storage, such as a Netty event loop thread of the MongoDB driver. The call can still wait while another call holds a lock it needs. It takes an internal lock of the durable model and asks `ReactorMongoSubscriptionModel` which ids it holds, which that model looks up under its own lock. A dynamic start position's function runs on the calling thread, so the call also waits for whatever the function waits for.
+
+### Duplicate ids
+
+Any subscribe throws `DuplicateSubscriptionIdException` at the call when the wrapped model reports the id, or while another subscribe of the id waits to be handed over.
+
+To find out whether the wrapped model holds the id, every subscribe calls `subscriptionIds()` when the wrapped model implements the reactor `IntrospectableSubscriptions`. Otherwise it calls `isRunning(..)` and `isPaused(..)`.
+
+If you write a wrapped model without `IntrospectableSubscriptions`:
+
+* Return `false` from `isRunning(..)` and `isPaused(..)` for an id the model doesn't hold, or throw `UnknownSubscriptionException`. Any other exception comes out of `subscribe(..)`, and the wrapped model doesn't get the subscribe.
+* A subscription you move between running and paused can answer `false` to both, and the check at the call then misses it.
+* The call can subscribe to your `globalCheckpointAsOfNow()` on the calling thread, so that method shouldn't block when its `Mono` is subscribed to.
+
+A `ReactorDurableSubscriptionModel` on top of a reactor catch-up model delegates to it, and refuses a named `subscribe(..)` when the model underneath only has the plain `Flux`. See [Reactor catch-up models](/docs/layer-0/catch-up-subscription/#reactor-catch-up-models).
+
+## Writing a model that stores a quiet position
+
+`ReactorMongoSubscriptionModel` reports the position it has read up to when a read returns no event for a subscription, and the durable model saves that position as the checkpoint. A wrapped model that does the same reports it through `QuietPositionReportingSubscriptions`. [ADR 142](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0142-a-quiet-mongodb-subscription-moves-its-position-from-the-empty-batch.md) has the reasoning.
+
+`ReactorMongoSubscriptionModel` reads that position from a private field of the MongoDB driver. When that doesn't work with the driver in use, it logs a warning when it's created, and a subscription keeps the position of the last event it handled.
+
+## Writing a ReactorCheckpointStorage
+
+`ReactorCheckpointStorage` has these methods beyond plain `save` and `load`. The checkpoint storages Occurrent ships implement every one.
+
+| Method | Contract |
+| :- | :- |
+| `save(subscriptionId, checkpoint, condition)` | Writes the checkpoint when `condition` is true for the stored version. A condition that isn't met signals `Mono.error` with `CheckpointWriteConditionNotFulfilledException`. |
+| `writeVersion(subscriptionId)` | Reads back the version a condition is judged against. Empty if none is stored, including for a storage that can't evaluate conditions at all. |
+| `evaluatesWriteConditions()` | Whether the storage evaluates `notOlderThan` and `ifAbsent` for real instead of refusing them. Defaults to `false`. |
+| `evaluatesWriteConditionsFor(subscriptionId)` | The per-id version of `evaluatesWriteConditions()`, which defaults to it. Override it when the answer depends on the subscription id. |
+| `delete(subscriptionId, condition)` | Deletes the checkpoint only when `condition` is true for the stored version, judged the same way `save` judges it. The default deletes for `any()` and signals `UnsupportedOperationException` for any other condition. |
+| `evaluatesDeleteConditions()` | Whether the storage evaluates `notOlderThan` and `ifAbsent` on a delete instead of refusing them. Defaults to `false`. |
+
+A storage that can only evaluate `any()` refuses any other condition with `UnsupportedOperationException`. Document which conditions yours evaluates.
+
+`ReactorDurableSubscriptionModel` reads `evaluatesWriteConditionsFor` before it records a subscription's first position. When it returns `false`, that write is unconditional, and the model logs a `WARN` and still starts. A `save` for that first position that completes without emitting a checkpoint is refused with an `IllegalStateException` that names the storage and the position it tried to record. In that case you can't tell whether the write reached storage.
+
+With a storage that returns `false` from `evaluatesDeleteConditions()` or `evaluatesWriteConditionsFor(subscriptionId)`, the delete is unconditional. The checkpoint is then written back once the delete attempt in progress has ended. [ADR 184](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0184-a-first-position-a-checkpoint-storage-can-only-write-unconditionally-is-refused.md) has the reasoning for the first-position case.
+
+## waitUntilStarted on the durable model
+
+On `ReactorDurableSubscriptionModel`, the `Mono` from `waitUntilStarted()` fails with `CancellationException` when the subscription is cancelled before the durable model hands it to the model it wraps. Once that wrapped model has the subscription, the `Mono` completes or fails the same way as the wrapped model's own `waitUntilStarted()`.
+
+The durable model drives the subscription itself when the wrapped model isn't a reactor `SubscriptionModel`. Then these fail the `Mono` with `CancellationException` when they come before the subscription started:
+
+* a cancel
+* a pause or a `stop()`, unless the subscription was made while the model was stopped
+
+## Typed views
+
+Each typed view wraps a `SubscriptionModel` and narrows what `subscribe(..)` accepts. `Subscribable`'s generic `subscribe(..)` only accepts the marker type `SubscriptionFilter`. `StreamSubscriptionModel.from(delegate)` narrows that to the concrete `Filter` type on the blocking stack, and `DcbSubscriptionModel.from(delegate)` narrows it to `DcbCriteria` and `DcbStartAt` on both stacks. Reactor has no stream-typed view, because its bare `FluxSubscriptionModel` already takes a `Filter` directly, since `Filter` implements `SubscriptionFilter`.
+
+The reactor `DcbSubscriptionModel` differs from its blocking counterpart. Its unnamed `subscribe(criteria, startAt)` returns a bare `Flux<CloudEvent>` the way `FluxSubscriptionModel` does. Only the named `subscribe(id, criteria, startAt, action)` and `cancelSubscription(id)` require the delegate to also implement `Subscribable` and `SubscriptionModelLifeCycle`, and that is checked when you call one of those methods.

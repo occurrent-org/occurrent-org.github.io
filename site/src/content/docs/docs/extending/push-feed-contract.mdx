@@ -1,0 +1,78 @@
+---
+title: "Push feed contract"
+description: "The exact rules for how CatchupProjectionFeed and DomainEventFeed fail, stop and go live."
+sidebar:
+  order: 21
+modules: [occurrent-projection-dsl-blocking, occurrent-projection-dsl-reactor]
+---
+
+This page is for you if you write the code that drives a `CatchupProjectionFeed` or `DomainEventFeed`, such as a broker listener, or if you need the exact rules behind [Push subscription failures](/docs/layer-0/push-subscription-failures/). The Javadoc of `CatchupProjectionFeed.catchUp()` and `goLive()` has the same rules per method.
+
+## How a reactor feed fails
+
+The reactor feed starts failing when:
+
+* a catch-up fails
+* an event the projection fed during a replay, or from a callback such as `replayStarted()`, fails or is refused, even when the projection ignored the error
+* an event that nothing waits for fails, such as one fed from `replayAbandoned()`
+
+An event a listener fed while the feed is live doesn't fail the feed. Only that event's `Mono` errors.
+
+Once the reactor feed starts failing, it runs these steps in order:
+
+1. It deletes its catch-up marker, so a new feed replays the history.
+2. It refuses every later `acceptAndWait(...)` that doesn't come from the projection, with an `IllegalStateException`.
+3. It refuses each event a listener fed that was still waiting for the replay, without applying it.
+4. It applies the events it had already taken in, and those the projection feeds it meanwhile.
+5. It refuses everything after that.
+
+On the blocking stack there is no marker deletion and no drain, because `catchUp()` throws to the caller. A blocking feed that was already live before the failed catch-up started applies the events it held back during the replay first, and then refuses every later one.
+
+## When a catch-up counts as running
+
+`stopCatchUp()` only stops the feed itself when no catch-up is running, so the definition matters:
+
+| Call | Counts as running from | Stops counting when |
+| :- | :- | :- |
+| `CatchupProjectionFeed.catchUp()` or `goLive()` | The call. | The feed goes live, its replay notices a stop, or it fails. |
+| `DomainEventFeed.catchUpAll()`, `catchUp(id)` and `goLive(id)` | The moment you subscribe to the `Mono` they return, not the call. | Same. |
+
+When a view calls `catchUp()`, `catchUp(id)` or `catchUpAll()` on its own feed while the feed is calling the view, the call doesn't wait for the replay, because the replay can't start until the view's code returns. The call returning, or its `Mono` completing, only means the catch-up was asked for. The catch-up may not run at all, for example after a `stopCatchUp()`, an interrupt, or another catch-up that failed in the meantime.
+
+A view that hands that call to another thread and waits for it waits for a replay that can't start until the view returns, so it waits until its thread is interrupted.
+
+## `goLive()` edge cases
+
+* After a stop, `goLive()` also delivers the live copy of an event the stopped replay already delivered. A view that holds events back until the replay finishes discarded them when the replay stopped, so it needs that copy. A view that saved each event as it arrived gets it twice.
+* While a catch-up of the same projection is still replaying, `goLive()` and `goLive(id)` wait for that replay to end, and on the reactor stack the `Mono` completes then. If a catch-up of the projection fails while the call waits, the call throws an `IllegalStateException` whose cause is that failure, or the `Mono` errors with one.
+* When the view itself makes the call while the feed is calling the view, to apply an event or in a callback such as `replayStarted()`, the call doesn't wait.
+* On the blocking stack, a catch-up that fails on an interrupted thread isn't recorded as a failure, so `goLive()` and `goLive(id)` don't throw for it.
+
+## Which calls the feed treats as coming from the projection
+
+The feed recognizes a call to `acceptAndWait(...)` as coming from the projection when the projection returns it as part of its own `Mono`, or subscribes to it on the thread the feed called the projection on, for example by blocking on it. If the projection switches to another thread and blocks on the call there, the feed doesn't recognize it and the projection waits forever.
+
+## How the broker modules feed a domain event feed
+
+Occurrent's own [RabbitMQ and Kafka modules](/docs/stores/brokers/#consuming-from-a-broker) call `DomainEventFeed.acceptOrDeferCloudEvent(...)`, not `acceptAndWait(...)`, because a broker can deliver a message again. That call never holds an event, and the modules stop fetching messages until the feed is live. A message that arrives anyway gets `DEFERRED` back and goes back to the broker unacknowledged, so no event waits in memory.
+
+Both modules [hand such a message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker), the RabbitMQ module at most once per poll interval. If you write a broker source of your own, do the same.
+
+## A reactive handler that writes to its own subscription
+
+Behind a reactive `CatchupThenPushSubscriptionModel`, the model hands the subscription one event at a time. It can't apply an event the handler wrote before the handler returns, so the write returns once the event is queued.
+
+* The handler gets the events it wrote in the order it wrote them, after it has returned. For a write made during the replay, it gets them once the subscription has gone live. A replay that ends before that writes no catch-up marker, so the next replay hands the handler the same history again.
+* When the handler calls `acceptOrDefer(..)` on the model that feeds it, the model refuses the call for this subscription, whether the subscription has gone live or not. The `Mono` completes with `NOT_DELIVERABLE` and the event isn't applied, because the model could only report it as queued behind the handler, not as applied. Write the event through `accept(..)` instead.
+* The model recognizes the handler's call when the handler returns it as part of its own `Mono`, on whichever thread that `Mono` runs, or subscribes to it on the thread it was called on, for example by blocking on it. A call subscribed outside the handler's `Mono`, for example one the handler blocks on from a thread it switched to, isn't recognized and completes with `DEFERRED` during a replay. Once the subscription is live, that call waits for the event to be applied, which can't happen before the handler returns, so a handler that waits for it never finishes.
+
+If applying an event the handler wrote fails, the write has already returned by then. The subscription then starts failing, and a failed catch-up makes it start failing the same way. It:
+
+1. Deletes its catch-up marker.
+2. Refuses every later event that doesn't come from its handler.
+3. Applies the events it has already taken in, and those its handler writes meanwhile.
+4. Refuses everything after that.
+
+A failed catch-up also refuses the events that other callers fed while the replay ran, and doesn't apply them. Only an event the handler wrote itself can be lost, and only when applying it failed, because no replay reads it from the event store.
+
+To recover, cancel the subscription and subscribe again. Once the marker is gone, its catch-up replays the history. If deleting the marker still fails after 3 retries, the subscription logs an error naming the subscription id, and you have to delete the marker from the `CheckpointStorage` by hand before you subscribe again.

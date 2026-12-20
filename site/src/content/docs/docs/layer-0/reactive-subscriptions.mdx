@@ -52,7 +52,7 @@ public interface FluxSubscriptionModel {
 }
 ```
 
-`CheckpointAwareSubscriptionModel` in `org.occurrent.subscription.api.reactor` extends `FluxSubscriptionModel`. It returns `CheckpointAwareCloudEvent` wrappers, which have a `Checkpoint getCheckpoint()` method, and has `globalCheckpoint()`. They work as on the [blocking side](/docs/layer-0/blocking-subscriptions/), including why you should start from the global checkpoint instead of the current time. You are responsible for [keeping track of the checkpoint](/docs/layer-0/reactive-subscriptions/#reactive-subscription-checkpoint-storage) so that the subscription can resume on application restart.
+`CheckpointAwareSubscriptionModel` in `org.occurrent.subscription.api.reactor` extends `FluxSubscriptionModel`. It returns `CheckpointAwareCloudEvent` wrappers, which have a `Checkpoint getCheckpoint()` method, and it has `globalCheckpoint()`. Both work as on the [blocking side](/docs/layer-0/blocking-subscriptions/), including why you should start from the global checkpoint instead of the current time. You are responsible for [keeping track of the checkpoint](/docs/layer-0/reactive-subscriptions/#reactive-subscription-checkpoint-storage) so that the subscription can resume on application restart.
 
 The interface also has `globalCheckpointAsOfNow()`. It records the moment you call it, and works out the position for that moment once the `Mono` is subscribed to. A subscription started from the position it emits receives every event written after the call, even if you subscribe to the `Mono` long after it.
 
@@ -63,9 +63,9 @@ On `ReactorMongoSubscriptionModel` the two methods resolve the position at diffe
 | `globalCheckpoint()` | When its `Mono` is subscribed to. | An event written between the call and the subscription can be skipped. |
 | `globalCheckpointAsOfNow()` | For the moment of the call. | The position can be earlier than the call, so the subscription can also receive events written before it. |
 
-`ReactorMongoSubscriptionModel` works out `globalCheckpointAsOfNow()` the same way it works out where `StartAt.now()` starts. `globalCheckpointAsOfNow()` can be earlier than the call by up to 16 seconds, and in some cases later than it. See [Reactive subscription using Spring ReactiveMongoTemplate](/docs/layer-0/reactive-subscription-models/#reactive-subscription-using-spring-reactivemongotemplate). The reactor catch-up models pass the call on to the model they wrap.
+`ReactorMongoSubscriptionModel` works out `globalCheckpointAsOfNow()` the same way it works out where `StartAt.now()` starts. The position can be earlier than the call by up to 16 seconds, and in some cases it is later. See [Reactive subscription using Spring ReactiveMongoTemplate](/docs/layer-0/reactive-subscription-models/#reactive-subscription-using-spring-reactivemongotemplate). The reactor catch-up models pass the call on to the model they wrap.
 
-A subscription model of your own has to implement `globalCheckpointAsOfNow()` and return the position for the moment of the call. Returning what `globalCheckpoint()` returns can make `ReactorDurableSubscriptionModel` skip events written after its `subscribe(..)` returned. A model that wraps another one passes the call on to the model it wraps.
+If you write a subscription model yourself, [implement `globalCheckpointAsOfNow()` to return the position for the moment of the call](/docs/extending/reactive-durable-model-contract/#recording-the-start-position-while-the-model-is-stopped). A model that wraps another one passes the call on to the model it wraps.
 
 ## Reactive subscription filters
 
@@ -85,7 +85,7 @@ You can also provide a subscription filter, applied by the datastore, so events 
   </TabItem>
 </Tabs>
 
-This will print each cloud event written to the event store, and has type equal to "GameEnded", to the console. The `filter` method is statically imported from `org.occurrent.subscription.StreamSubscriptionFilter` and `type` is statically imported from `org.occurrent.filter.Filter`. The `StreamSubscriptionFilter` is generic and should be applicable to a wide variety of different datastores. However, subscription implementations may provide different means to express filters. The MongoDB subscription models also accept MongoDB-specific filters:
+This will print each cloud event written to the event store, and has type equal to "GameEnded", to the console. The `filter` method is statically imported from `org.occurrent.subscription.StreamSubscriptionFilter` and `type` is statically imported from `org.occurrent.filter.Filter`. The MongoDB subscription models also accept MongoDB-specific filters:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -156,22 +156,14 @@ It's a way to read, write and delete the `Checkpoint` for a given subscription:
 | Method | What it does |
 | :- | :- |
 | `save(subscriptionId, checkpoint, condition)` | Writes the checkpoint when `condition` is true for the stored version. A condition that isn't met signals `Mono.error` with `CheckpointWriteConditionNotFulfilledException`. |
-| `save(subscriptionId, checkpoint)` | An unconditional write, `any()`, that keeps whatever version is already stored, untouched. |
+| `save(subscriptionId, checkpoint)` | An unconditional write, `any()`, which keeps the stored version. |
 | `writeVersion(subscriptionId)` | Reads back the version a condition is judged against. Empty if none is stored, including for a storage that can't evaluate conditions at all. |
 | `evaluatesWriteConditions()` | Whether the storage evaluates `notOlderThan` and `ifAbsent` for real rather than refusing them. Defaults to `false`. Both reactive storages Occurrent ships return `true`. |
 | `evaluatesWriteConditionsFor(subscriptionId)` | The per-id version of `evaluatesWriteConditions()`, and defaults to it. For a storage whose answer depends on the subscription id. |
 | `delete(subscriptionId, condition)` | Deletes the checkpoint only when `condition` is true for the stored version, judged the same way `save` judges it. |
 | `evaluatesDeleteConditions()` | Whether the storage evaluates `notOlderThan` and `ifAbsent` on a delete rather than refusing them. |
 
-A storage that can only ever evaluate `any()` refuses any other condition with `UnsupportedOperationException` instead. Check the storage's own documentation for which conditions it evaluates before depending on one.
-
-The default implementations evaluate no condition. The default `delete(subscriptionId, condition)` deletes for `any()` and signals `UnsupportedOperationException` for any other condition. The default `evaluatesDeleteConditions()` returns `false`. Both reactive storages Occurrent ships evaluate the conditions.
-
-`ReactorDurableSubscriptionModel` reads `evaluatesWriteConditionsFor` before recording a subscription's first position. When it returns `false`, that write is unconditional, and the model logs a `WARN` rather than refusing to start.
-
-A `save` for that first position that completes without emitting a checkpoint is refused with `IllegalStateException`, naming the storage and the position it tried to record. You then can't tell whether the write reached storage.
-
-With a storage that returns `false` from `evaluatesDeleteConditions()` or from `evaluatesWriteConditionsFor(subscriptionId)`, the delete is unconditional. The checkpoint is then written back once the delete attempt in progress has ended.
+The two storages Occurrent ships evaluate every condition. If you write your own storage, [what each method must do when it can't evaluate a condition](/docs/extending/reactive-durable-model-contract/#writing-a-reactorcheckpointstorage) is on the extending page.
 
 Occurrent ships two pre-defined reactive implementations:
 
@@ -181,13 +173,13 @@ Uses the [project reactor](https://projectreactor.io/) driver to store `Checkpoi
 <Dependency artifact="occurrent-subscription-mongodb-spring-reactor-checkpoint-storage" />
 
 2\. **InMemoryCheckpointStorage**\
-Keeps `Checkpoint` instances in a `ConcurrentHashMap`, in the `org.occurrent.subscription.inmemory.reactor` package. It's the reactive twin of the [blocking `InMemoryCheckpointStorage`](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) and ships from the very same `occurrent-subscription-inmemory` artifact, as an optional class. The artifact declares `occurrent-subscription-api-reactor` (and with it reactor-core) as an `optional` dependency, so a blocking-only consumer never pulls in the reactive stack. Depend on both to use it:
+Keeps `Checkpoint` instances in a `ConcurrentHashMap`, in the `org.occurrent.subscription.inmemory.reactor` package. It's the reactive twin of the [blocking `InMemoryCheckpointStorage`](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) and ships in the same `occurrent-subscription-inmemory` artifact. Add both artifacts to use it:
 
 <Dependency artifact="occurrent-subscription-inmemory" />
 
 <Dependency artifact="occurrent-subscription-api-reactor" />
 
-Since 0.33.0, `ReactorCheckpointStorage` retries a MongoDB error that may succeed on a second try (a timeout or a lost connection) while reading, saving or deleting a checkpoint. It uses exponential backoff, 100 ms up to 2 seconds like `SpringMongoCheckpointStorage` on the blocking stack, and rethrows the original failure after 5 attempts. Pass your own `reactor.util.retry.Retry` to the three-argument constructor to change it.
+Since 0.33.0, `ReactorCheckpointStorage` retries a MongoDB error that may succeed on a second try, such as a timeout or a lost connection, while it reads, saves or deletes a checkpoint. It backs off exponentially from 100 ms up to 2 seconds, as `SpringMongoCheckpointStorage` does on the blocking stack, and rethrows the original failure after 5 attempts. Pass your own `reactor.util.retry.Retry` to the three-argument constructor to change it.
 
 If you want to roll your own implementation (feel free to contribute to the project if you do) you can depend on the "reactive subscription API" which contains the `CheckpointStorage` interface:
 
