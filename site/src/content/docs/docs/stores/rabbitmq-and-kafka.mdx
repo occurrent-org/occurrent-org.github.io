@@ -40,12 +40,12 @@ Build the source before delivery to its model or feed starts. Delivery starts wi
 
 Behind a `CatchupThenPushSubscriptionModel`, also pass `readinessSource(catchupThenPush::isReadyForLiveDelivery)` to the builder. The source then stops pulling messages while the replay runs, which only saves round trips to the broker.
 
-A message is acknowledged once the handler has run without throwing, the filter has declined it, or it has been parked. A message the subscription can't take yet is handed back to RabbitMQ and delivered again. If the handler throws, `onDeliveryFailure(DeliveryFailurePolicy)` decides what happens:
+A message is acknowledged once the handler has run without throwing, the filter has declined it, or it has been parked. A message the subscription can't take yet goes back to RabbitMQ and is delivered again. If the handler throws, `onDeliveryFailure(DeliveryFailurePolicy)` decides what happens:
 
 | Policy | What the source does |
 | :- | :- |
-| `REDELIVER` (the default) | Hands the message back to RabbitMQ with `basicNack` and requeue, and RabbitMQ delivers it again. |
-| `PARK` | Publishes the message to a `parkingDestination(RabbitMqDestination)` and acknowledges the original once that publish is confirmed. `build()` throws an `IllegalStateException` if you choose `PARK` without a parking destination. If the park fails, the original is handed back with `basicNack` and requeue, so it's redelivered and not lost. |
+| `REDELIVER` (the default) | Returns the message to RabbitMQ with `basicNack` and requeue, and RabbitMQ delivers it again. |
+| `PARK` | Publishes the message to a `parkingDestination(RabbitMqDestination)` and acknowledges the original once that publish is confirmed. `build()` throws an `IllegalStateException` if you choose `PARK` without a parking destination. If the park fails, the original is returned with `basicNack` and requeue, so it's redelivered and not lost. |
 
 A redelivered message comes back on the next poll, one second by default. The source stops consuming when the subscription permanently refuses a message, or when an `Error` or a checked exception comes out of the handler. A message it hadn't acknowledged goes back on the queue when its channel closes.
 
@@ -121,7 +121,7 @@ After a restart, the broker redelivers whatever the source hadn't acknowledged. 
 
 <a id="a-runnable-example" />The `example/broker/rabbitmq` module in the [occurrent](https://github.com/johanhaleby/occurrent) repository wires a stored event through the forwarder to RabbitMQ, back through the source, and into a projection, at both the CloudEvent level and the domain level.
 
-Its Testcontainers tests cover the catch-up-to-live handover, a failing handler not losing the message, a restart resuming without replaying the whole history, and `EventMetadata` surviving the round trip on the domain path:
+Its Testcontainers tests cover the switch from catch-up to live events, a failing handler not losing the message, a restart resuming without replaying the whole history, and `EventMetadata` surviving the round trip on the domain path:
 
 ```java
 // Publish side: one durable subscription forwards stored events to RabbitMQ.

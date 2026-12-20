@@ -136,7 +136,7 @@ Use `collectionsIn(database, ..)` when the database holds something a test has t
 
 Use `droppingTheDatabaseIn(database)` only for a test asserting that a collection or an index does _not_ exist.
 
-Checkpoints have to be cleared too, which is what `clearingCheckpoints` is for. Resuming a subscription continues from its stored checkpoint, so a subscription left behind by an earlier test picks up whatever that test wrote while it was stopped, and the next test sees events it never wrote. Clearing the events alone doesn't prevent that. [Integration testing](/docs/testing/integration-testing/#using-the-subscription-life-cycle) shows the same setup outside Spring.
+Checkpoints have to be cleared too, which is what `clearingCheckpoints` is for. Resuming a subscription continues from its stored checkpoint, so a subscription left behind by an earlier test picks up whatever that test wrote while it was stopped, and the next test receives events it never wrote. Clearing the events alone doesn't prevent that. [Integration testing](/docs/testing/integration-testing/#using-the-subscription-life-cycle) shows the same setup outside Spring.
 
 `clearingCheckpoints` works through `CheckpointStorage` rather than a collection name, so it is right whether your checkpoints live beside the events or in Redis.
 

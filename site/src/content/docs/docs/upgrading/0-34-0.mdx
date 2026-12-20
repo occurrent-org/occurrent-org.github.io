@@ -23,7 +23,7 @@ These changes can stop your code from compiling. Each item below names the code 
 
 The [upgrade guide](https://github.com/johanhaleby/occurrent/blob/main/doc/migration/upgrading-to-0.34.0.md) covers these and every change in behaviour, grouped by area, with what to do about each one. These points from it aren't covered elsewhere on this page:
 
-* An equality assertion on a whole `WriteResult` or `DcbAppendResult` fails, because every write that persists an event gets a new append id. Compare only the components you care about.
+* An equality assertion on a whole `WriteResult` or `DcbAppendResult` fails, because every write that persists an event is given a new append id. Compare only the components you care about.
 * A reactor `@Projection`, `@Saga` or `@Snapshot` factory method that returns `null` fails startup with `IllegalStateException`, as on the blocking stack.
 * An HTTP endpoint whose caller retries can call `acceptOrDefer(CloudEvent)`, the same as a RabbitMQ or Kafka listener.
 
@@ -110,7 +110,7 @@ A later run only reports the positions it repaired itself, so keep the range fro
 
 <a id="what-the-repair-restores-and-what-it-cannot-find" />The repair rebuilds `position` from the string the document still holds. It rebuilds the DCB tag index from the `dcbtags` extension, which is a string and so came through intact, and it rewrites a `dcbtags` with whitespace around a tag the way an append writes it. It reuses the store's own mappers, so a repaired event is what a running store would have written.
 
-The repair can't check a position it restores. If an update function set `position` itself, `updateEvent` on 0.33.0 and earlier kept that number like any other. The repair reports a position another event already holds, one at or below zero, and one above the highest position the store has handed out. A different wrong number that happens to be free looks like the event's own, so the repair restores it and counts it as repaired.
+The repair can't check a position it restores. If an update function set `position` itself, `updateEvent` on 0.33.0 and earlier kept that number like any other. The repair reports a position another event already holds, one at or below zero, and one above the highest position the store has assigned. A different wrong number that happens to be free looks like the event's own, so the repair restores it and counts it as repaired.
 
 If your update functions never set `position`, every position the repair restores is the event's own. If they did, check the positions against a record kept outside the store.
 

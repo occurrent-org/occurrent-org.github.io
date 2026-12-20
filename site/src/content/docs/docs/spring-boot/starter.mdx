@@ -130,7 +130,7 @@ What happens to events written while a subscription waits depends on its start p
 | Start position | When it is fixed | Events written while it waits |
 | :- | :- | :- |
 | The model's default | At registration, not at start | A subscription that has never run still receives them. |
-| Explicit, a replay or an explicit checkpoint | Nothing is written at registration | It starts from the position it asked for. |
+| Explicit, a replay or an explicit checkpoint | Nothing is written at registration | It starts from the position you gave it. |
 | Any, once the subscription has run at least once | Its stored checkpoint | It resumes from that checkpoint however long it was withheld. |
 
 `manual` also withholds sagas and push projections, not only the subscriptions declared with `@Subscription`, `@StreamSubscription` and `@DcbSubscription`:

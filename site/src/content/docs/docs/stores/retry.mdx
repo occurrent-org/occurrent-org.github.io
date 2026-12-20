@@ -106,7 +106,7 @@ public void close() {
 
 The retry loop calls the predicate before every retry, and roughly every 50 milliseconds while it waits out a backoff. If `close()` is called 1 millisecond into a 2 second backoff, the retry stops the next time the loop calls the predicate and doesn't wait the 2 seconds. It then rethrows the exception from the last attempt, the same as when the attempts run out.
 
-The predicate gets the `Throwable` from the last attempt, so it can answer differently for different failures. You can also ignore it and check a flag, as in the example above. Keep it free of side effects, because it can be called many times between two attempts.
+The predicate receives the `Throwable` from the last attempt, so it can return different results for different failures. You can also ignore it and check a flag, as in the example above. Keep it free of side effects, because it can be called many times between two attempts.
 
 Put the flag check in the predicate you pass to `execute`, not in `retryIf`. `retryIf` is only called between attempts, so a shutdown during a backoff still waits for the backoff to finish. `retryIf` also replaces the retry predicate the strategy already had, and doesn't add to it.
 

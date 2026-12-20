@@ -184,6 +184,6 @@ For a DCB projection the same pair is `dcbSubscriptions.project(id, projection, 
 
 A single-instance projection stores its state under the subscription id, not under a value from the events, so read that key.
 
-Reading the wrong key gives a test that always sees `null`.
+Reading the wrong key gives a test in which the value is always `null`.
 
 The [projection-dsl example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/projection/projection-dsl) has this pairing for each of its examples, in Java and Kotlin, for stream and DCB.
