@@ -128,7 +128,7 @@ CloudEventTypeMapper<MyDomainEvent> typeMapper = ReflectionCloudEventTypeMapper.
 
 This will create an instance of `ReflectionCloudEventTypeMapper` that uses the simple name of the domain event as cloud event type. But when deriving the domain event type from the cloud event, the `ReflectionCloudEventTypeMapper` will prepend the package name of supplied domain event type (`MyDomainEvent`) to the cloud event type, thus reconstructing the fully-qualified name of the class. For this to work, _all_ domain events must be in the same package as `MyDomainEvent`.
 
-Another approach would be to supply a higher-order function that knows how to map the cloud event type back into a domain event class.
+Another approach would be to supply a higher-order function that maps the cloud event type back into a domain event class.
 
 ```java
 CloudEventTypeMapper<MyDomainEvent> typeMapper = ReflectionCloudEventTypeMapper.simple(cloudEventType -> ...);

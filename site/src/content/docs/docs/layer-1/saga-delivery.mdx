@@ -50,7 +50,7 @@ An instance that isn't quarantined keeps failing for as long as the model keeps 
 
 Only an event the saga routed to an instance can be quarantined. When the converter or `correlate`/`correlateAll` throws, the saga cannot tell which instance the event belongs to, so there is no instance to quarantine. The runner rethrows on every delivery, because the event may belong to an instance and acknowledging it would lose it. Nothing is written to the state store, so no `SagaInstance` shows it.
 
-The first failure is logged at `WARN`, and after that at `ERROR` once per interval for as long as the model keeps offering the event. The interval is the quarantine budget when one is configured and five minutes when none is. A model that does not offer the event again gets only the `WARN`. Where the model does offer the event again, fix the converter or the correlation and the saga applies the event in the order it was written. The [runbook](https://github.com/johanhaleby/occurrent/blob/main/doc/runbooks/quarantined-saga-instance.md) has the logging details.
+The first failure is logged at `WARN`, and after that at `ERROR` once per interval for as long as the model keeps offering the event. The interval is the [quarantine budget](/docs/layer-1/observing-sagas/#the-failure-record-and-the-quarantine-budget), `quarantineAfter`, when one is configured and five minutes when none is. A model that does not offer the event again gets only the `WARN`. Where the model does offer the event again, fix the converter or the correlation and the saga applies the event in the order it was written. The [runbook](https://github.com/johanhaleby/occurrent/blob/main/doc/runbooks/quarantined-saga-instance.md) has the logging details.
 
 On the timer path the poller catches what the reaction throws, logs it at `WARN` and leaves the timer due, so one failing timer does not stop the poller. A failing timer does not quarantine its instance and records no failure. It stays armed, so once its reaction stops failing a later poll fires it and the instance needs nothing done to it. An `OutOfMemoryError` is not caught per instance, so it ends that poll for every instance after it.
 
@@ -66,7 +66,7 @@ A flow saga does not remember its whole history. A [guard](/docs/layer-1/saga-st
 
 Set it with `FlowSaga.Builder.historyWindow(int events)` in Java or `historyWindow(events)` inside the Kotlin `saga { }` block. Raise it for a guard that counts back further than 100 events, or lower it to trim what a long-running instance persists.
 
-`historyWindow` trims only the history kept from earlier steps, and it is applied when a step is left. It puts no limit on the current step's own events, so a condition counting since the step was entered sees every one of them, even with `historyWindow(0)`.
+`historyWindow` trims only the history kept from earlier steps, and it is applied when a step is left. It puts no limit on the current step's own events, so a condition counting since the step was entered counts every one of them, even with `historyWindow(0)`.
 
 The initiating event is kept whatever `historyWindow` is set to, since `received.initiating<T>()` is a common lookup. Earlier-step events beyond `historyWindow` are dropped and not persisted.
 
@@ -109,7 +109,7 @@ Run several instances of your application, and a saga has two things happening p
 
 Left uncoordinated, every instance runs its own poller and queries the store for due timers on its own interval. The timer-query load then grows with the instance count, even though only one instance ever needs to fire a due timer. The extra queries are wasted work. Firing stays correct, since a lost compare-and-set is retried and the dispatch is idempotent.
 
-Give the `SagaRunner` a `CompetingConsumerStrategy` with `competingConsumerStrategy(...)`, the same strategy the competing-consumer subscription uses. The poller then takes a lease and polls only while it holds it, so one instance queries the store. The poller's lease is separate from the event subscription's own lease, and it is released when the `SagaSubscription` is closed, so another instance takes over within about one lease period. A standby instance checks the lease in memory and runs no query:
+Give the `SagaRunner` a `CompetingConsumerStrategy` with `competingConsumerStrategy(...)`, the same strategy the competing-consumer subscription uses. The poller then takes a lease and polls only while it holds it, so one instance queries the store. The poller's lease is separate from the event subscription's own lease, and it is released when the `SagaSubscription` is closed, so another instance can take the lease within about one lease period. A standby instance checks the lease in memory and runs no query:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -167,7 +167,7 @@ Compensation works the same way. A saga compensates by issuing another command, 
   </TabItem>
 </Tabs>
 
-Both branches issue the same forward-moving `CancelOrder` compensation for the `ReservePayment` issued when the step started, whichever failure mode gets there first.
+Both branches issue the same forward-moving `CancelOrder` compensation for the `ReservePayment` issued when the step started, whichever failure mode occurs first.
 
 Command dispatch is at-least-once, so a compensating or external command can arrive twice, as the [delivery contract](/docs/layer-1/saga-delivery/#delivery-contract) describes. An `ApplicationService`-backed target handles that, because it replays the stream and the target's own invariants reject the duplicate. A raw third-party call does not. When a command triggers a non-idempotent external effect such as an email, a payment capture, or a partner request, give it a stable id derived from the saga and the triggering event, and dedupe at that boundary. ADR 0063 describes an outbox, not built, that would make dispatch exactly-once.
 

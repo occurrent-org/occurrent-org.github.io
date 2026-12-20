@@ -34,7 +34,7 @@ During a replay with batching, the read model lags behind:
 
 * A view instance with buffered events isn't updated until its batch is written.
 * Instances are written one after another, so writes to different instances don't happen in event order.
-* Anything that watches the read model's storage directly, such as a change stream or an audit trail of writes, sees fewer and larger writes than there were events.
+* Anything that watches the read model's storage directly, such as a change stream or an audit trail of writes, observes fewer and larger writes than there were events.
 
 Within one view instance, events are still applied in the order they arrived.
 

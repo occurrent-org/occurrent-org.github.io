@@ -19,7 +19,7 @@ This DSL comes in three flavors that mirror the [subscription annotations](/docs
 
 | Factory | Delivers | Use it when |
 | - | - | - |
-| `subscriptions(...)` | Stream-written and DCB-appended events together, filtered by type alone | It's the default, for a read model or policy that reacts to events by type and does not care which write model produced them. On a store that has both stream and DCB, it is the only flavor that sees both. |
+| `subscriptions(...)` | Stream-written and DCB-appended events together, filtered by type alone | It's the default, for a read model or policy that reacts to events by type and does not care which write model produced them. On a store that has both stream and DCB, it is the only flavor that receives both. |
 | `streamSubscriptions(...)` | Stream events only, so DCB-appended events are excluded even on a store that has both | A subscription must stay scoped to stream events, which matters when the consumer relies on classic stream and version semantics. |
 | `DcbSubscriptions` (from the `dcb-dsl` module) | DCB events selected by tags and event types | You want a short-lived, per-connection subscription you start and cancel yourself, such as a Server-Sent-Events feed. |
 

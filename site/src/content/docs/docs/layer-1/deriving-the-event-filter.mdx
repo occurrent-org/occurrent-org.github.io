@@ -11,7 +11,7 @@ import { TabItem, Tabs } from "@astrojs/starlight/components";
 
 A projection, a `SnapshotView`, a saga, a subscription and a query all say which event types they handle, and Occurrent derives the event filter from that list, so there is no separate list of subscribed types to keep in sync with the handlers. An application service's `ExecuteFilter` and a `DcbCriteriaBuilder` criterion name event types the same way.
 
-A sealed type is expanded into every concrete type it permits, all the way down, so it selects more than the type you named. A projection with one handler on a sealed `OrderEvent` asks for `OrderEvent`, `OrderPlaced` and `PaymentReserved`, and receives the concrete events stored under that hierarchy:
+A sealed type is expanded into every concrete type it permits, all the way down, so it selects more than the type you named. A projection with one handler on a sealed `OrderEvent` selects `OrderEvent`, `OrderPlaced` and `PaymentReserved`, and receives the concrete events stored under that hierarchy:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -84,9 +84,9 @@ The exception is thrown when the filter is derived, which is never at delivery t
 | Declared type | What `excludeTypes(..)` does |
 | - | - |
 | A sealed type | Excludes the declared type and every concrete type it can find below it by following `permits` clauses. A type it can't reach that way stays in the read. |
-| An array or a primitive type | Refuses it. |
-| An interface or a non-sealed abstract class with nothing concrete found below it | Refuses it, since no event is stored under that type's own name with the mappers Occurrent ships. |
-| A sealed type that permits an interface or abstract class that is not sealed | Doesn't refuse it. With `ReflectionCloudEventTypeMapper` it excludes nothing below that interface or abstract class, so seal the hierarchy or exclude the concrete types. |
+| An array or a primitive type | Throws `IllegalArgumentException`. |
+| An interface or a non-sealed abstract class with nothing concrete found below it | Throws `IllegalArgumentException`, since no event is stored under that type's own name with the mappers Occurrent ships. |
+| A sealed type that permits an interface or abstract class that is not sealed | Accepted. With `ReflectionCloudEventTypeMapper` it excludes nothing below that interface or abstract class, so seal the hierarchy or exclude the concrete types. |
 
 A `DcbCriteriaBuilder` seeded with a boundary that excludes types can fail in one more way. A sealed type passed to `type(..)` or `types(..)` expands to its concrete types, and when one of them is a type the boundary excludes, the call throws `IllegalArgumentException` saying types and excluded types cannot overlap.
 
@@ -101,7 +101,7 @@ There are three ways to fix the exception, and which one fits depends on who own
 <Tabs syncKey="lang">
   <TabItem label="Java">
     ```java
-    // Before, refused, since Payment reopens the hierarchy and nothing below it can be found
+    // Before, throws, since Payment reopens the hierarchy and nothing below it can be found
     public sealed interface OrderEvent permits Payment { }
     public non-sealed class Payment implements OrderEvent { }
 
@@ -136,7 +136,7 @@ For a concrete class that is neither final nor sealed, marking it `final` is the
 
 ## Explicit filters
 
-<a id="set-an-explicit-filter" />An explicit filter is used instead of deriving one, so nothing is expanded for that declaration and nothing is refused. Where you set it depends on where you declared the types:
+<a id="set-an-explicit-filter" />An explicit filter is used instead of deriving one, so nothing is expanded for that declaration and no exception is thrown. Where you set it depends on where you declared the types:
 
 * `Projection`'s builder and `SnapshotView`'s builder both take a `filter(Filter)`.
 * A saga takes [`replacementFilter(Filter)`](/docs/layer-1/saga-correlation/#setting-an-explicit-filter). Its `narrowingFilter(Filter)` doesn't work for this, because a filter is still derived underneath it.

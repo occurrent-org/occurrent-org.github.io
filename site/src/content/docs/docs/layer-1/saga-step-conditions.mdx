@@ -185,7 +185,7 @@ One step can mix `on<T>` branches and condition branches, so it can wait for one
   </TabItem>
 </Tabs>
 
-A full payment that arrives as the second installment satisfies both branches. The condition branch sees two `PaymentReceived` events, and the `on<T>` branch's guard is also true, since that payment alone covers the total. The `on<T>` branch wins because it is declared first, so `collecting-payment` issues only `ReleaseGoods` and never reaches the condition branch below it.
+A full payment that arrives as the second installment satisfies both branches. The condition branch counts two `PaymentReceived` events, and the `on<T>` branch's guard is also true, since that payment alone covers the total. The `on<T>` branch wins because it is declared first, so `collecting-payment` issues only `ReleaseGoods` and never reaches the condition branch below it.
 
 The same test can be written either way. In the example below, `amount > 100` on `PaymentReceived` appears first as a guard on an `on<T>` branch, then as a condition, and both fire on the very first event that satisfies it:
 
@@ -224,7 +224,7 @@ A guard could have compared against `received.initiating<PurchaseStarted>().tota
 
 | | Guard (`on<T>` with `onlyIf`) | Condition (`on(event(...))`) |
 | --- | --- | --- |
-| What the predicate sees | The arriving event and everything the instance has kept so far | Only the one event it is testing. A test that needs another event, a running count, or the initiating event's data has to be a guard |
+| What the predicate reads | The arriving event and everything the instance has kept so far | Only the one event it is testing. A test that needs another event, a running count, or the initiating event's data has to be a guard |
 | When it is checked | Only when its own event type arrives | On every event the step receives, whatever its type, because any of them could be the one that satisfies it |
 | `EventMetadata` in the reaction | The reaction can ask for it, see [Saga correlation and filters](/docs/layer-1/saga-correlation/#event-metadata) | The reaction cannot |
 
@@ -246,7 +246,7 @@ Use a condition for a test of one event's own contents that should combine or co
 
 A condition branch's reaction reads the events that arrived after the saga entered the step, not everything the instance has ever received. Those are the same events the branch's condition was checked against, so `received.count<T>()` in the reaction agrees with the count that fired the branch. [What a reaction reads](/docs/layer-1/sagas/#reaction-parameters-and-receivedevents) lists the accessors.
 
-So `received.count<T>()` and `received.none<T>()` inside such a reaction answer for this step alone. In the example below, `awaiting-decision` follows a `triage` step, and its reaction asks whether any further changes were requested while it was waiting. The `ChangesRequested` that got the saga out of `triage` is not one of `awaiting-decision`'s events, so `none` stays true unless another one arrives during `awaiting-decision` itself:
+So `received.count<T>()` and `received.none<T>()` inside such a reaction cover this step alone. In the example below, `awaiting-decision` follows a `triage` step, and its reaction checks whether any further changes were requested while it was waiting. The `ChangesRequested` that moved the saga out of `triage` is not one of `awaiting-decision`'s events, so `none` stays true unless another one arrives during `awaiting-decision` itself:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -326,7 +326,7 @@ A step can receive far more events than the two it waits for. A sensor reporting
   </TabItem>
 </Tabs>
 
-`SpringMongoSagaStateStore` logs a warning when an instance's retained events reach 1,000, since that is the count that starts pushing the saga document towards MongoDB's 16 MB limit. It doesn't warn again until the count has dropped below 1,000 and reached it once more. A saga running on a state store of your own gets no such warning.
+`SpringMongoSagaStateStore` logs a warning when an instance's retained events reach 1,000, since that is the count that starts pushing the saga document towards MongoDB's 16 MB limit. It doesn't warn again until the count has dropped below 1,000 and reached it once more. A saga running on a state store of your own logs no such warning.
 
 ### What a cap changes
 
@@ -338,17 +338,38 @@ Two facts hold at any cap of 1 or more. `received.initiating<T>()` reaches the s
 
 ### Which events count toward the cap
 
-An event counts toward the cap when its type is declared, meaning one of the flow's own `on(...)` branches or an `event(...)` check in a condition branch names it. A repeat of the type that started the instance counts too.
+| Event | Counts toward the cap | What the cap does with it |
+| --- | --- | --- |
+| Its type is declared, meaning one of the flow's own `on(...)` branches or an `event(...)` check in a condition branch names it | Yes | Drops it when it is the oldest counted event and a newer one arrives past the cap |
+| A repeat of the type that started the instance | Yes | Same as above |
+| Any other type | No | Retained, and dropped only when the cap drops a counted event that arrived after it |
 
-An event of any other type is retained but does not count. The cap drops it only when it drops a counted event that arrived after it.
+For example, take `stepWindow(2)` and the events A, x, B, C, D, where x is of a type no step declares. The kept events are always an unbroken run ending with the newest, which is why x goes when B does:
 
-For example, take `stepWindow(2)` and the events A, x, B, C, D, where x is of a type no step declares. C arriving drops A and keeps x. D arriving drops B, and x goes with it, because the kept events are always an unbroken run ending with the newest.
+| Arrives | Kept afterwards | Why |
+| --- | --- | --- |
+| A, x, B | A, x, B | Two counted events, so the cap is not exceeded |
+| C | x, B, C | A is dropped, and x stays because B and C came after it |
+| D | C, D | B is dropped, and x goes with it |
 
-Such an event reaches a flow only through a `replacementFilter` wider than the flow's own types, or a `CloudEventTypeMapper` that maps several domain types onto one CloudEvent type string. A `narrowingFilter` cannot let one in, because it only narrows the filter derived from the flow's types.
+An event of an undeclared type reaches a flow only through one of these:
+
+* a `replacementFilter` wider than the flow's own types
+* a `CloudEventTypeMapper` that maps several domain types onto one CloudEvent type string
+
+A `narrowingFilter` cannot let one in, because it only narrows the filter derived from the flow's types.
 
 `historyWindow` can drop such an event once the flow has left the step the event arrived in. A step that only receives events of undeclared types keeps growing, since none of them count.
 
-With both `historyWindow` and `stepWindow` set, an instance keeps at most `historyWindow + 2 * stepWindow + 1` events of the types `stepWindow` counts at any one moment, and events of any other type come on top of that. `stepWindow` is doubled because a transition keeps the events of the step being left so that step's reaction can read them, and the step being entered then fills its own cap before anything is dropped. [ADR 0123](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0123-a-step-conditions-counts-are-carried-so-the-steps-events-can-be-dropped.md) explains the doubled cap, and [ADR 0129](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0129-a-flow-sagas-stepwindow-caps-only-its-own-declared-events.md) the events that don't count.
+#### How many events an instance keeps
+
+With both `historyWindow` and `stepWindow` set, an instance keeps at most this many events of the types `stepWindow` counts at any one moment, and events of any other type come on top of that:
+
+```text
+historyWindow + 2 * stepWindow + 1
+```
+
+`stepWindow` is doubled because a transition keeps the events of the step being left so that step's reaction can read them, and the step being entered then fills its own cap before anything is dropped. [ADR 0123](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0123-a-step-conditions-counts-are-carried-so-the-steps-events-can-be-dropped.md) explains the doubled cap, and [ADR 0129](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0129-a-flow-sagas-stepwindow-caps-only-its-own-declared-events.md) the events that don't count.
 
 ### Naming predicates
 
@@ -377,7 +398,7 @@ If an event check takes a predicate, Occurrent has to match each stored count to
 
 On a flow that sets `stepWindow`, give every `event(...)` check that takes a predicate a name, whatever count it waits for. `build()` throws an `IllegalStateException` naming the step and the event type if you miss one. On a flow without a cap, `event(type, count, predicate)` needs no name and a name given anyway does nothing. A guard's `onlyIf` never needs a name, because it is checked against the event that just arrived and is not counted.
 
-Under a cap, `build()` also refuses two `event(...)` checks over the same event type that share a name while testing different things, because Occurrent could not tell their two counts apart. They can share a name when they use the same predicate, which means passing the same predicate variable to both. Two lambdas written out separately count as different predicates even when the source looks identical.
+Under a cap, `build()` also throws an `IllegalStateException` for two `event(...)` checks over the same event type that share a name while testing different things, because Occurrent could not tell their two counts apart. They can share a name when they use the same predicate, which means passing the same predicate variable to both. Two lambdas written out separately count as different predicates even when the source looks identical.
 
 ### Changing a deployed step
 

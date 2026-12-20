@@ -144,7 +144,7 @@ Running one is a single call, either the Kotlin DSL's `execute(command, dcbDecid
 
 ## Subscribing to DCB events
 
-A DCB read model sees DCB events as they are written, and a durable one catches up on history first. `@DcbSubscription` declares the subscription, and the Spring Boot starter starts it and keeps its position. It is the DCB counterpart to [`@StreamSubscription`](/docs/spring-boot/subscription-annotations/). It filters by event types and tags, and starts at a `position`.
+A DCB read model receives DCB events as they are written. A durable one first replays the history it has not seen. `@DcbSubscription` declares the subscription, and the Spring Boot starter starts it and stores its position. It is the DCB counterpart to [`@StreamSubscription`](/docs/spring-boot/subscription-annotations/). It filters by event types and tags, and starts at a `position`.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">

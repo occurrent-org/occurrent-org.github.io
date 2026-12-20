@@ -131,7 +131,7 @@ The Kotlin two-argument `issue(streamId) { events -> ... }` is available in ever
   </TabItem>
 </Tabs>
 
-The runner handles an invocation like any other command. It goes through the same `CommandDispatcher` and gets the same at-least-once delivery. The application service re-reads the stream before your function decides, so a duplicate invocation decides against the events the first one appended.
+The runner handles an invocation like any other command. It goes through the same `CommandDispatcher` and has the same at-least-once delivery. The application service re-reads the stream before your function decides, so a duplicate invocation decides against the events the first one appended.
 
 For [DCB](/docs/layer-0/dcb-event-store/) the type is `DcbInvocation`, which takes a `DcbCriteria` read boundary in place of the stream id, and optionally its own `TagGenerator`. Dispatch it with `DcbCommandDispatchers.invocation(applicationService)`.
 
