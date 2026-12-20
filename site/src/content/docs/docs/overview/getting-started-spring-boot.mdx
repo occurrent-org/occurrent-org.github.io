@@ -159,7 +159,7 @@ Annotate a method with [`@Subscription`](/docs/spring-boot/subscription-annotati
   </TabItem>
 </Tabs>
 
-The subscription stores where it is, so it continues from there after a restart, and when you run several instances only one of them receives each event.
+The subscription stores how far it has come, so it continues from there after a restart. When you run several instances, only one of them receives each event.
 
 ## 6. Run it
 

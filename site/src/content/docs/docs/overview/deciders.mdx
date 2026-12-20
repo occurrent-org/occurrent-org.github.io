@@ -203,7 +203,7 @@ Some benefits of using deciders:
 2. `decide` enforces your business rules and only returns events when a command doesn't violate them. `evolve` only applies those events to state.
 3. A decider can return just the new events, just the new state, or both (a `Decision`), so a caller gets exactly what it needs.
 4. A decider also works over a state store. `decideOnStateAndReturnState` runs entirely against state, for example an RDBMS row.
-5. `evolve` is a pure function of state and event, so you can resume replay from a cached state. That is what makes [snapshots](/docs/layer-1/snapshots/#snapshotting-a-decider) possible.
+5. `evolve` is a pure function of state and event, so you can resume replay from a cached state, which is how [snapshots](/docs/layer-1/snapshots/#snapshotting-a-decider) work.
 6. You can apply several commands to a decider atomically, so a use case either fully succeeds or fully fails. The event store's conditional write (see [Write conditions](/docs/layer-0/write-conditions/)) provides the atomicity, so `decide` and `evolve` stay pure functions.
 7. Deciders compose. Write one small decider per feature, then convert each to the application's types with `adapt` or combine several with `compose` (see [Combining deciders](#combining-deciders)).
 8. A `DcbDecider` couples the same `decide` and `evolve` to a boundary instead of a single stream, so it handles invariants that span more than one stream (see [Coupling a Decider to a Boundary](/docs/layer-1/dcb-with-domain-events/#coupling-a-decider-to-a-boundary)).
@@ -299,7 +299,12 @@ Combine one small decider per feature into a larger decider. Each feature decide
 
 ### Converting a decider's types with `adapt`
 
-<a id="widening-a-decider-with-adapt" />Use `adapt` when a decider only handles one feature's commands and events, for example `Decider<CourseCommand, CourseState, CourseEvent>`, and you need it to work with the application's command and event types. That is the case when you pass it to an `ApplicationService` over all of the domain's events, and before you combine it with other feature deciders (see [Combining with `compose`](#combining-with-compose)). `adapt` converts the decider to the shared types. It ignores events from other features and treats commands from other features as no-ops.
+<a id="widening-a-decider-with-adapt" />Use `adapt` when a decider only handles one feature's commands and events, for example `Decider<CourseCommand, CourseState, CourseEvent>`, and you need it to work with the application's command and event types. You need it in two cases:
+
+* You pass the decider to an `ApplicationService` over all of the domain's events.
+* You combine it with other feature deciders (see [Combining with `compose`](#combining-with-compose)).
+
+`adapt` converts the decider to the shared types. It ignores events from other features and treats commands from other features as no-ops.
 
 From Java you pass the feature's command and event types as `Class` arguments. In Kotlin you call `courseDecider.adapt()`, and the shared types come from the variable you assign it to:
 
@@ -325,7 +330,7 @@ From Java you pass the feature's command and event types as `Class` arguments. I
 
 ### Combining with `compose`
 
-`compose` merges several feature deciders into one whose state holds every decider's state, as a `Pair`, a `Triple` or a `CompositeState`. A command is routed to whichever decider recognizes it, each event updates only its own decider's state, and the composed decider is terminal once every part is.
+`compose` merges several feature deciders into one whose state holds every decider's state, as a `Pair`, a `Triple` or a `CompositeState`. A command goes to the decider that handles it. Each event updates only that decider's state. The composed decider is terminal when all its parts are.
 
 In Kotlin the two and three decider forms adapt each decider for you and return a typed `Pair` or `Triple`, so you can pass the feature deciders directly. In Java, and in Kotlin for four or more deciders, the state is a `CompositeState`. You call `adapt` on each decider first and read each slice back by the order the deciders were passed in:
 
@@ -365,7 +370,7 @@ In Kotlin the two and three decider forms adapt each decider for you and return 
   </TabItem>
 </Tabs>
 
-The typed `Pair` and `Triple` results are Kotlin only. In Java `compose` always yields a `CompositeState`. `compose` requires at least two deciders and throws `IllegalArgumentException` if given fewer.
+`compose` requires at least two deciders and throws `IllegalArgumentException` if given fewer.
 
 ### Passing a feature decider to an ApplicationService
 

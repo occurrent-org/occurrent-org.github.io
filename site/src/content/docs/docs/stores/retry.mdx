@@ -104,33 +104,17 @@ public void close() {
 }
 ```
 
-The retry loop calls the predicate before every retry, and roughly every 50 milliseconds while it waits out a backoff. So if `close()` is called 1 millisecond into a 2 second backoff, the retry stops the next time the loop calls the predicate, instead of 2 seconds later.
+The retry loop calls the predicate before every retry, and roughly every 50 milliseconds while it waits out a backoff. If `close()` is called 1 millisecond into a 2 second backoff, the retry stops the next time the loop calls the predicate and doesn't wait the 2 seconds. It then rethrows the exception from the last attempt, the same as when the attempts run out.
 
-When the loop stops this way, it rethrows the exception from the last attempt, the same as when the attempts run out.
+The predicate gets the `Throwable` from the last attempt, so it can answer differently for different failures. You can also ignore it and check a flag, as in the example above. Keep it free of side effects, because it can be called many times between two attempts.
 
-The predicate gets the `Throwable` from the last attempt, so it can give a different answer for different failures. You can also ignore it and check a flag, as in the example above.
+Put the flag check in the predicate you pass to `execute`, not in `retryIf`. `retryIf` is only called between attempts, so a shutdown during a backoff still waits for the backoff to finish. `retryIf` also replaces the retry predicate the strategy already had, and doesn't add to it.
 
-Keep the predicate free of side effects, because it can be called many times between two attempts.
-
-A `RetryStrategy` you implement yourself, rather than one built from `RetryStrategy.retry()` or `RetryStrategy.none()`, ignores the predicate and runs the action the same way `execute(..)` without a predicate does.
-
-`NativeMongoLeaseCompetingConsumerStrategy`, `SpringMongoLeaseCompetingConsumerStrategy` and `InMemoryDeadlineConsumerRegistry` log a `WARN` when they're created with such a strategy, since a shutdown can't stop their retries then.
-
-Check a flag like `running` in the predicate you pass to `execute`, not in `retryIf`. A `retryIf` predicate is only called between attempts, so a shutdown that happens during a backoff still waits for the backoff to finish. And `retryIf` replaces whatever retry predicate the strategy already had instead of adding to it.
+A `RetryStrategy` you implement yourself ignores the predicate and runs the action the same way `execute(..)` without a predicate does. Only the strategies built from `RetryStrategy.retry()` and `RetryStrategy.none()` honour it. `NativeMongoLeaseCompetingConsumerStrategy`, `SpringMongoLeaseCompetingConsumerStrategy` and `InMemoryDeadlineConsumerRegistry` log a `WARN` when they're created with a strategy that ignores it, since a shutdown can't stop their retries then.
 
 ## Retry and transactions<HeadingBadge text="Added in 0.31.0" />
 
-A retry only works where it also owns the transaction, because only the code that began a transaction can begin a fresh one. A retry running inside somebody else's transaction spends its attempts on a transaction MongoDB already aborted at the first conflict, and every later attempt fails immediately on its first read. Occurrent applies that rule across the whole write path.
-
-The two Spring MongoDB event stores check for an active transaction before they retry. When they find one they run the write once and let the conflict reach whoever owns the transaction, and the layer that owns it takes over the retry the store gave up. That covers the DCB append conflict, the any-version write condition, and the global position counter's first write. The native driver store has always behaved this way when it finds an ambient `ClientSession`.
-
-`SpringTransactionExecutor` and `SpringReactiveTransactionExecutor` retry the conflict around the transaction they open, and skip the retry when they are themselves joining a caller's transaction. That is what keeps a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/) setup retrying, since there Occurrent opens the transaction itself so the event write and the handlers commit together.
-
-When neither the store nor an executor owns the transaction, nothing in Occurrent retries and the conflict reaches you right away. You have to retry at your own transaction boundary, outside the transaction rather than inside it.
-
-Retrying inside the same transaction does not work. A write that throws inside a Spring transaction marks it rollback-only, so a further attempt runs in a transaction whose inner commit is a no-op, and the outer commit then fails with `UnexpectedRollbackException`. The same goes for the `RetryStrategy` you hand to `GenericApplicationService` or `GenericDcbApplicationService`, because it runs inside your transaction too.
-
-Spring Retry's advice runs outside the transaction advice, so each attempt runs in a new transaction:
+If you call an application service inside your own transaction, for example from a `@Transactional` method, put the retry outside that transaction. Spring Retry's advice runs outside the transaction advice, so each attempt then runs in a new transaction:
 
 ```kotlin
 @Retryable(include = [DcbAppendConditionNotFulfilledException::class, DataIntegrityViolationException::class], maxAttempts = 5, backoff = Backoff(delay = 100, multiplier = 2.0, maxDelay = 1000))
@@ -141,8 +125,16 @@ operator fun invoke(gameId: GameId, timeOfGuess: Timestamp, playerId: PlayerId, 
 }
 ```
 
-`DataIntegrityViolationException` belongs in that list even though a write conflict is not an integrity violation. MongoDB labels the conflict `TransientTransactionError`, but Spring translates it to `DataIntegrityViolationException`, which is not one of Spring's transient types, so a retry predicate built on `TransientDataAccessException` alone misses the write conflict. Both DCB versions of the [word guessing game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/word-guessing-game) retry this way.
+`DataIntegrityViolationException` is in that list even though a write conflict is not an integrity violation. MongoDB labels the conflict `TransientTransactionError`, but Spring translates it to `DataIntegrityViolationException`, which is not one of Spring's transient types, so a predicate built on `TransientDataAccessException` alone misses the write conflict. Both DCB versions of the [word guessing game](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/domain/word-guessing-game) retry this way.
 
-When the store joins your transaction, the global position counter update joins it too, so concurrent appends conflict on that one counter document even when their boundaries don't overlap. A nested append that fails often loses on this counter before it reaches the append itself. [ADR 21](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0021-dcb-write-path-query-scoped-concurrency.md) describes the counter as updated outside the append transaction, which holds only while the store owns that transaction.
+Retrying inside the same transaction doesn't work. MongoDB aborts the transaction at the first conflict, so every later attempt fails on its first read. In a Spring transaction a failed write also marks it rollback-only, so a further attempt ends in `UnexpectedRollbackException`. That includes the `RetryStrategy` you give to `GenericApplicationService` or `GenericDcbApplicationService`, because it runs inside your transaction too.
 
-The full reasoning is in [ADR 74](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0074-retry-only-where-the-transaction-is-owned.md).
+Who retries depends on who owns the transaction:
+
+| Transaction owned by | What retries |
+| :- | :- |
+| The Spring MongoDB event stores | The store, for the DCB append conflict, the any-version write condition and the global position counter's first write. The native driver store behaves the same when it finds an ambient `ClientSession`. |
+| `SpringTransactionExecutor` or `SpringReactiveTransactionExecutor` | The executor retries around the transaction it opens. This keeps a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/) setup retrying, because there Occurrent opens the transaction so the event write and the handlers commit together. |
+| You | Nothing in Occurrent. The conflict reaches you right away, and you retry at your own transaction boundary as above. |
+
+When the store or an executor joins a transaction that someone else started, it runs once and lets the conflict reach whoever owns the transaction. [ADR 74](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0074-retry-only-where-the-transaction-is-owned.md) has the reasoning. It also explains why concurrent appends inside your own transaction conflict on the global position counter even when their boundaries don't overlap.

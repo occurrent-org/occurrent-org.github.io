@@ -26,7 +26,7 @@ You need seven modules:
 * `occurrent-application-service-blocking` has the `ApplicationService` that writes events.
 * `occurrent-subscription-mongodb-native-blocking` reads MongoDB change streams.
 * `occurrent-subscription-mongodb-native-blocking-checkpoint-storage` stores how far each subscription has come.
-* `occurrent-subscription-durable-blocking` wraps the two modules above, so a subscription continues where it left off. You still need both of them as dependencies.
+* `occurrent-subscription-durable-blocking` wraps the two modules above, so a subscription continues where it left off. Add both of them as dependencies too.
 * `occurrent-subscription-dsl-blocking` lets you subscribe to your domain events.
 
 <Tabs syncKey="build-tool">
@@ -182,7 +182,7 @@ The [MongoDB event store](/docs/stores/mongodb-event-stores/#eventstore-with-mon
   </TabItem>
 </Tabs>
 
-`RFC_3339_STRING` stores the time as a string, with all its precision. The subscription in step 6 reads the same collection, so give it the same `TimeRepresentation`. [Choosing an EventStore](/docs/stores/choosing-an-event-store/) compares MongoDB with the other stores.
+`RFC_3339_STRING` stores the time as a string and keeps full precision. The subscription in step 6 reads the same collection, so give it the same `TimeRepresentation`. [Choosing an EventStore](/docs/stores/choosing-an-event-store/) compares MongoDB with the other stores.
 
 ## 5. Create the converter
 

@@ -11,7 +11,7 @@ import Dependency from "../../../../components/Dependency.astro";
 
 Deadlines (also called scheduling or an alarm clock) let you schedule something to be executed in the future. Imagine a multiplayer game that should end automatically after 10 hours of inactivity. As soon as a player makes a guess, you schedule a "timeout game command" to be executed after 10 hours.
 
-You schedule a `Deadline` with a `DeadlineScheduler`. The `Deadline` is a date and time in the future, and every deadline has a category, a name you choose. You handle a deadline by registering a `DeadlineConsumer` for its category with a `DeadlineConsumerRegistry`, and Occurrent invokes the consumer when the deadline is up. All four types are in `org.occurrent.deadline.api.blocking`. For example:
+You schedule a `Deadline` with a `DeadlineScheduler`. The `Deadline` is a date and time in the future, and every deadline has a category, a name you choose. You handle a deadline by registering a `DeadlineConsumer` for its category with a `DeadlineConsumerRegistry`, and Occurrent calls the consumer when the deadline is up. All four types are in `org.occurrent.deadline.api.blocking`. For example:
 
 ```java
 // In some method we schedule a deadline two hours from now with data "hello world" 

@@ -17,21 +17,19 @@ Occurrent is pre-1.0, so a minor release can change the API and the stored forma
 
 Occurrent is an [event sourcing](/docs/overview/concepts/#event-sourcing) library, a set of event sourcing utilities for the JVM. I created it, and I write about it on [my blog](https://code.haleby.se/). I built Occurrent for these reasons:
 
-* You should be able to design your domain model without _any_ dependencies to Occurrent or any other library. Your domain model can be expressed with pure functions that return events. Use Occurrent to store these events.
+* You should be able to design your domain model without any dependencies to Occurrent or any other library. Your domain model can be expressed with pure functions that return events. Use Occurrent to store these events.
 
 * Modular: Pick only the libraries you need, with no need for an all or nothing solution. If you don't need subscriptions, then don't use them! Use the infrastructure that you already have and hook these into Occurrent.
 
-* Occurrent is not a database by itself. The goal is to be a thin wrapper around existing commodity databases that you may already be familiar with.
+* Occurrent is not a database. The goal is to be a thin wrapper around existing commodity databases that you may already be familiar with.
 
-* Events are stored in a standard format, [CloudEvents](https://cloudevents.io/). You decide how your domain events map to a CloudEvent, with a [converter](/docs/layer-1/cloudevent-conversion/) or by hand. Storing CloudEvents instead of your own JSON lets tools that read CloudEvents work on your events, for example:
+* Events are stored in a standard format, [CloudEvents](https://cloudevents.io/), a [CNCF](https://www.cncf.io/) specification for describing event data in a common way. You decide how your domain events map to a CloudEvent, with a [converter](/docs/layer-1/cloudevent-conversion/) or by hand. Storing CloudEvents instead of your own JSON lets tools that read CloudEvents work on your events, for example:
 
-  * It should be possible to hook in various standard components into Occurrent that understand CloudEvents. For example a component could visualize a distributed tracing graph from the CloudEvents if using the [distributed tracing cloud event extension](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/extensions/distributed-tracing.md).
-  * Events are stored as CloudEvents in the database, so you can create indexes on CloudEvent fields. You can then query one event stream, or several, directly in the database, and the answers are fast and fully consistent.
+  * A tool that understands CloudEvents can draw a distributed tracing graph from your events if you use the [distributed tracing cloud event extension](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/extensions/distributed-tracing.md).
+  * You can create indexes on CloudEvent fields and query one event stream, or several, directly in the database, and the answers are fast and fully consistent.
 
 * Composable: Function composition and pipes are encouraged. For example, pipe the event stream to a rehydration function (any function that converts a stream of events to current state) before calling your domain model.
 
 * Pragmatic: Write projections and events in the same transaction, with tools you already know such as Spring `@Transactional`.
-
-* Interoperable: CloudEvents is a [CNCF](https://www.cncf.io/) specification for describing event data in a common way.
 
 * Components are small, so you can rewrite one or write your own and use it with the rest. You can also write a layer for your own domain on top of Occurrent, see [How Occurrent is Layered](/docs/overview/layers/).

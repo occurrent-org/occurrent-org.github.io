@@ -36,7 +36,7 @@ Once you've imported the dependencies you create a new instance of `org.occurren
 
 This implementation also supports filtered stream reads via `org.occurrent.eventstore.api.blocking.ReadEventStreamWithFilter`. See [Stream Filtering](/docs/layer-0/stream-filtering/) for when and how to use it.
 
-By default this store refuses a query that filters on the event `data` payload. Pass a `DataFieldReader` to `withDataFieldReader(...)` to allow such queries, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
+By default this store throws on a query that filters on the event `data` payload. Pass a `DataFieldReader` to `withDataFieldReader(...)` to allow such queries, see [Filtering on Payload Data](/docs/layer-0/eventstore-queries/#filtering-on-payload-data).
 
 Now you can start reading and writing events to the EventStore:
 

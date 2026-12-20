@@ -76,7 +76,7 @@ Then create a new instance of `ReactorMongoSubscriptionModel` and start subscrib
 ReactorMongoSubscriptionModel can be imported from the "org.occurrent.subscription.mongodb.spring.reactor" package.
 :::
 
-The "eventCollectionName" specifies the event collection in MongoDB where events are stored. Use the same collection as the `EventStore` implementation. The `TimeRepresentation.RFC_3339_STRING` passed as the third constructor argument must also be the one the `EventStore` uses. See [MongoDB time representation](/docs/stores/choosing-an-event-store/#mongodb-time-representation).
+The "eventCollectionName" specifies the event collection in MongoDB where events are stored. Use the same collection as the `EventStore` implementation. The `TimeRepresentation.RFC_3339_STRING` passed as the third constructor argument must also be the one the `EventStore` uses. See [MongoDB time representation](/docs/stores/mongodb-time-representation/).
 
 When the change stream of a subscription fails, for example because the connection to MongoDB is lost, `ReactorMongoSubscriptionModel` opens it again from the position the subscription had reached. It keeps trying, with the wait set by `ReactorMongoSubscriptionModelConfig.backoff(minBackoff, maxBackoff)`. When the oplog no longer has that position, the result depends on the subscription:
 

@@ -9,26 +9,27 @@ modules: [occurrent-eventstore-mongodb-native, occurrent-eventstore-mongodb-spri
 import Dependency from "../../../../components/Dependency.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-Each of the three MongoDB event stores below has its own section. [Choosing an event store](/docs/stores/choosing-an-event-store/#mongodb) describes the MongoDB schema they share.
+Each of the three MongoDB event stores below has its own section. [Choosing an event store](/docs/stores/choosing-an-event-store/#mongodb) describes the MongoDB schema they share. All three support filtered stream reads through `ReadEventStreamWithFilter`, in `org.occurrent.eventstore.api.blocking` for the blocking stores and `org.occurrent.eventstore.api.reactor` for the reactive one. See [Stream Filtering](/docs/layer-0/stream-filtering/) for when and how to use it.
+
 ## EventStore with MongoDB Native Driver
 
-## Overview
+### Overview
 
 <a id="what-is-it" />An EventStore implementation that uses the "native" Java MongoDB synchronous driver (see the [MongoDB Java driver](https://docs.mongodb.com/drivers/java)) to read and write [CloudEvents](https://cloudevents.io/) to MongoDB.
 
-## Use cases
+### Use cases
 
 <a id="when-to-use" />Use when you don't need Spring support and want to use MongoDB as the underlying datastore.
 
-## Dependencies
+### Dependencies
 
 <Dependency artifact="occurrent-eventstore-mongodb-native" />
 
-## Getting started
+### Getting started
 
 Once you've imported the dependencies you create a new instance of `org.occurrent.eventstore.mongodb.nativedriver.MongoEventStore`. It takes four arguments, a [MongoClient](https://mongodb.github.io/mongo-java-driver/3.12/javadoc/com/mongodb/client/MongoClient.html), the database name, the event collection name and an `org.occurrent.eventstore.mongodb.nativedriver.EventStoreConfig`.
 
-The `time` property is stored according to the `TimeRepresentation` you pass. See [MongoDB time representation](/docs/stores/choosing-an-event-store/#mongodb-time-representation) before you choose one.
+The `time` property is stored according to the `TimeRepresentation` you pass. See [MongoDB time representation](/docs/stores/mongodb-time-representation/) before you choose one.
 
 For example:
 
@@ -57,8 +58,6 @@ For example:
     ```
   </TabItem>
 </Tabs>
-
-This implementation also supports filtered stream reads via `org.occurrent.eventstore.api.blocking.ReadEventStreamWithFilter`. See [Stream Filtering](/docs/layer-0/stream-filtering/) for when and how to use it.
 
 Now you can start reading and writing events to the EventStore:
 
@@ -119,7 +118,7 @@ Now you can start reading and writing events to the EventStore:
   </TabItem>
 </Tabs>
 
-## Examples
+### Examples
 
 | Name | Description |
 | :- | :- |
@@ -128,23 +127,23 @@ Now you can start reading and writing events to the EventStore:
 
 ## EventStore with Spring MongoTemplate (Blocking)
 
-## Overview
+### Overview
 
 <a id="what-is-it-1" />An implementation that uses Spring's [MongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/MongoTemplate.html) to read and write events to/from MongoDB.
 
-## Use cases
+### Use cases
 
-<a id="when-to-use-1" />If you're already using Spring and you don't need reactive support then this is a good choice. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
+<a id="when-to-use-1" />If you're already using Spring and you don't need reactive support then this is a good choice. You can use the `@Transactional` annotation to write events and views in the same transaction. Retries work differently inside your own transaction, see [Retry and transactions](/docs/stores/retry/#retry-and-transactions).
 
-## Dependencies
+### Dependencies
 
 <Dependency artifact="occurrent-eventstore-mongodb-spring-blocking" />
 
-## Getting started
+### Getting started
 
 Once you've imported the dependencies you create a new instance of `org.occurrent.eventstore.mongodb.spring.blocking.SpringMongoEventStore`. It takes two arguments, a [MongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/MongoTemplate.html) and an `org.occurrent.eventstore.mongodb.spring.blocking.EventStoreConfig`.
 
-The `time` property is stored according to the `TimeRepresentation` you pass. See [MongoDB time representation](/docs/stores/choosing-an-event-store/#mongodb-time-representation) before you choose one.
+The `time` property is stored according to the `TimeRepresentation` you pass. See [MongoDB time representation](/docs/stores/mongodb-time-representation/) before you choose one.
 
 For example:
 
@@ -186,8 +185,6 @@ For example:
   </TabItem>
 </Tabs>
 
-This implementation also supports filtered stream reads via `org.occurrent.eventstore.api.blocking.ReadEventStreamWithFilter`. See [Stream Filtering](/docs/layer-0/stream-filtering/) for when and how to use it.
-
 Now you can start reading and writing events to the EventStore:
 
 <Tabs syncKey="lang">
@@ -247,7 +244,7 @@ Now you can start reading and writing events to the EventStore:
   </TabItem>
 </Tabs>
 
-## Examples
+### Examples
 
 | Name | Description |
 | :- | :- |
@@ -260,23 +257,23 @@ Now you can start reading and writing events to the EventStore:
 
 ## EventStore with Spring ReactiveMongoTemplate (Reactive)
 
-## Overview
+### Overview
 
 <a id="what-is-it-2" />An implementation that uses Spring's [ReactiveMongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/ReactiveMongoTemplate.html) to read and write events to/from MongoDB.
 
-## Use cases
+### Use cases
 
-<a id="when-to-use-2" />If you're already using Spring and want to use the reactive driver ([project reactor](https://projectreactor.io/)) then this is a good choice. It uses the `ReactiveMongoTemplate` to write events to MongoDB. You can use the `@Transactional` annotation to write events and views in the same transaction, but make sure you understand what you're doing before you try it. See [Retry and transactions](/docs/stores/retry/#retry-and-transactions) for how a transaction affects retries.
+<a id="when-to-use-2" />If you're already using Spring and want to use the reactive driver ([project reactor](https://projectreactor.io/)) then this is a good choice. It uses the `ReactiveMongoTemplate` to write events to MongoDB. You can use the `@Transactional` annotation to write events and views in the same transaction. Retries work differently inside your own transaction, see [Retry and transactions](/docs/stores/retry/#retry-and-transactions).
 
-## Dependencies
+### Dependencies
 
 <Dependency artifact="occurrent-eventstore-mongodb-spring-reactor" />
 
-## Getting started
+### Getting started
 
 Once you've imported the dependencies you create a new instance of `org.occurrent.eventstore.mongodb.spring.reactor.ReactorMongoEventStore`. It takes two arguments, a [ReactiveMongoTemplate](https://docs.spring.io/spring-data/mongodb/docs/current/api/org/springframework/data/mongodb/core/ReactiveMongoTemplate.html) and an `org.occurrent.eventstore.mongodb.spring.reactor.EventStoreConfig`.
 
-The `time` property is stored according to the `TimeRepresentation` you pass. See [MongoDB time representation](/docs/stores/choosing-an-event-store/#mongodb-time-representation) before you choose one.
+The `time` property is stored according to the `TimeRepresentation` you pass. See [MongoDB time representation](/docs/stores/mongodb-time-representation/) before you choose one.
 
 For example:
 
@@ -319,8 +316,6 @@ For example:
     ```
   </TabItem>
 </Tabs>
-
-This implementation also supports filtered stream reads via `org.occurrent.eventstore.api.reactor.ReadEventStreamWithFilter`. See [Stream Filtering](/docs/layer-0/stream-filtering/) for when and how to use it.
 
 Now you can start reading and writing events to the EventStore:
 
@@ -381,7 +376,7 @@ Now you can start reading and writing events to the EventStore:
   </TabItem>
 </Tabs>
 
-## Examples
+### Examples
 
 | Name | Description |
 | :- | :- |
