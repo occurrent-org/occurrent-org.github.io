@@ -115,7 +115,7 @@ For more control over a call, for example to read only some of the events in the
 
 The typed filter resolves the event class to its cloud event type using the `CloudEventTypeMapper` inside your `CloudEventConverter`, which maps classes to CloudEvent type strings, so it keeps working even if you map event types to custom names. You can still pass a raw `StreamReadFilter` to `filter(...)` when you want to filter on an explicit type string or on other attributes.
 
-<a id="when-not-to-use-filtering" />Filtering only makes the read smaller. Don't filter away events that are needed to enforce invariants, rebuild state correctly, or make valid domain decisions. If the command depends on the whole stream, read the whole stream.
+<a id="when-not-to-use-filtering" />Filtering only makes the read smaller. Don't filter out events that are needed to enforce invariants, rebuild state correctly, or make valid domain decisions. If the command depends on the whole stream, read the whole stream.
 
 For which event stores support filtered reads, the filtering semantics, and examples that use the `EventStore` directly, see [Stream Filtering](/docs/layer-0/stream-filtering/).
 

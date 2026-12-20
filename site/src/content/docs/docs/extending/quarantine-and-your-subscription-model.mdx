@@ -1,0 +1,25 @@
+---
+title: "Quarantine and your own subscription model"
+description: "What a subscription model of your own implements for sagas to quarantine instances on it."
+sidebar:
+  order: 31
+addedIn: "0.34.0"
+---
+
+A saga instance is quarantined only on a subscription model that keeps every event it delivers. [Observing sagas](/docs/layer-1/observing-sagas/#quarantine-conditions) says which shipped models qualify. This page is for a subscription model you write yourself.
+
+## Declaring that the model keeps every event
+
+A model implements `HistoryRetainingSubscriptions` and returns `true` from `retainsEveryEvent()` when acknowledging an event deletes nothing, so the event can still be obtained from where it came from. Return `false` when live events pushed to the model need not be in the event store it replays, as `CatchupThenPushSubscriptionModel` does.
+
+A saga looks through `DurableSubscriptionModel`, `CompetingConsumerSubscriptionModel` and `CatchupSubscriptionModel` to the model inside. A wrapper of your own around another model does not qualify, because the saga does not look through it.
+
+## Checking one event
+
+Before the runner quarantines an instance, it calls `retains(event)` for the event the instance stopped on. `retains` returns `true` when acknowledging the event doesn't delete the only copy of it. The check catches a model that returns `true` from `retainsEveryEvent()` by mistake, before the event is gone.
+
+* When `retains` returns `false` or throws, the instance is not quarantined. The runner logs a `WARN` once per instance, and the instance keeps failing for as long as the model offers the event again.
+* `CatchupThenPushSubscriptionModel` answers `false` for an event with no id or no source, because the question cannot be answered. Do the same when your model cannot answer.
+* When an operator has already deleted the event from the event store, `retains` returns `true`, since acknowledging it deletes nothing. The instance can then be quarantined, so it does not keep failing on an event nobody can supply.
+
+[ADR 0134](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0134-a-saga-instance-that-keeps-failing-is-quarantined-at-its-own-position.md) explains why the declaration is the gate and `retains` is a check on top of it.

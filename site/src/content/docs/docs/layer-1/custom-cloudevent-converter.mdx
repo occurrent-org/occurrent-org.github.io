@@ -13,7 +13,7 @@ To create a custom cloud event converter first depend on:
 
 <Dependency artifact="occurrent-cloudevent-converter-api" />
 
-You don't need to write your own converter. The [Jackson CloudEvent converter](/docs/layer-1/cloudevent-conversion/#jackson-cloudevent-converter) already converts domain events to CloudEvents and back. The example below shows how to write your own, in a naive form.
+You don't need to write your own converter. The [Jackson CloudEvent converter](/docs/layer-1/cloudevent-conversion/#jackson-cloudevent-converter) already converts domain events to CloudEvents and back. The example below writes one in a naive form.
 
 A custom converter can be used with the [generic application service](/docs/layer-1/application-service/) (the application service implementation provided by Occurrent) and other Occurrent components that require a `CloudEventConverter`.
 
@@ -81,7 +81,7 @@ Don't copy this class into your own code base as it is. It works, but:
 - The type is the fully-qualified class name, so moving the class breaks the events you've already stored.
 - Your domain events might not be serializable to JSON without conversion.
 
-For these reasons, create a more custom mapping between a cloud event and a domain event.
+Write a mapping between a cloud event and a domain event that suits your events.
 :::
 
 To see what the attributes mean in the context of event sourcing refer to the [CloudEvents](/docs/layer-0/cloudevents/) documentation. You can also have a look at [GenericApplicationServiceTest.java](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/application/service/blocking/src/test/java/org/occurrent/application/service/blocking/generic/GenericApplicationServiceTest.java) for an actual code example.
@@ -125,12 +125,9 @@ public class MyCloudEventConverter implements CloudEventConverter<DomainEvent> {
                                            .truncatedTo(MILLIS))
                     .withSubject(e.getName())
                     .withDataContentType("application/json")  
-                    // Use the "eventData" map to create an instance of PojoCloudEventData.
-                    // If an event store implementation doesn't know how to handle "Map" data,
-                    // it'll call the higher-order function that converts the map into byte[] 
-                    // (objectMapper::writeValueAsBytes), that it _has_ to understand.
-                    // But since all Occurrent event stores currently knows how to handle maps, 
-                    // the objectMapper::writeValueAsBytes method will never be called.
+                    // Wrap the "eventData" map in PojoCloudEventData. An event store that
+                    // can't handle a Map calls objectMapper::writeValueAsBytes to get a byte[].
+                    // All Occurrent event stores handle maps, so that function is not called.
                     .withData(PojoCloudEventData.wrap(eventData, objectMapper::writeValueAsBytes))
                     .build();
     }

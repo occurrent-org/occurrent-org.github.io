@@ -27,7 +27,7 @@ GameStarted event1 = domainEventQueries.queryOne(GameStarted.class); // Find the
 GamePlayed event2 = domainEventQueries.queryOne(Filter.id("d7542cef-ac20-4e74-9128-fdec94540fda")); // Find event with this id
 ```
 
-`query(GameStarted.class, GameEnded.class)` and the `Collection` overloads derive a filter from the types you list, as described in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/). If a query names a type listed as refused in that section, the query throws.
+`query(GameStarted.class, GameEnded.class)` and the `Collection` overloads derive a filter from the types you list, as described in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/). If Occurrent can't find the concrete types of a type the query names, the query throws.
 
 Given a `null` or empty collection, these overloads return no events. [Empty type lists](/docs/layer-1/deriving-the-event-filter/#empty-type-lists) says how that differs from a projection.
 
@@ -49,7 +49,7 @@ The Query DSL has a DCB counterpart, `org.occurrent.dsl.dcb.blocking.DcbDomainEv
 
 | Use | When |
 | - | - |
-| `DomainEventQueries` | You query by `Filter` and event type. On a store that has both stream and DCB, it returns stream-written and DCB-appended events alike, exactly like the underlying [`EventStoreQueries`](/docs/layer-0/eventstore-queries/). |
+| `DomainEventQueries` | You query by `Filter` and event type. On a store that has both stream and DCB, it returns stream-written and DCB-appended events alike, like the underlying [`EventStoreQueries`](/docs/layer-0/eventstore-queries/). |
 | `DcbDomainEventQueries` | A query needs DCB tags or a `DcbCriteria`, or you need the read's consistency token and position for a later conditional append. |
 
 `DcbDomainEventQueries` only adds the DCB queries on top, so the plain ones are still there through `domainEventQueries()`.

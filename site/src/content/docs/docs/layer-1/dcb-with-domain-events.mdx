@@ -12,13 +12,18 @@ The [Dynamic Consistency Boundary](/docs/layer-0/dcb-event-store/) section in la
 
 ## The DCB application service
 
-`DcbApplicationService` reads the events matching a `DcbCriteria`, calls your function, tags the new events and appends them under the same boundary, retrying on a `DcbAppendConditionNotFulfilledException` (five attempts by default, with exponential backoff). `execute(criteria, fn)` does all of that in one call, converting the domain events your function returns to CloudEvents.
+`execute(criteria, fn)` on `DcbApplicationService` does these steps in one call:
+
+1. Reads the events matching the `DcbCriteria`.
+2. Calls your function.
+3. Converts the domain events your function returns to CloudEvents and tags them.
+4. Appends them under the same boundary, retrying on a `DcbAppendConditionNotFulfilledException` (five attempts by default, with exponential backoff).
 
 The service needs a way to derive DCB tags for the events it appends. Supply a `TagGenerator` once when constructing `GenericDcbApplicationService`, or per call through `DcbExecuteOptions.tagGenerator(...)`.
 
 The built-in retry runs inside any transaction open around `execute`, so if you open one yourself, retry outside that transaction. See [Retry and Transactions](/docs/stores/retry/#retry-and-transactions).
 
-The Java signature returns `Optional<DcbAppendResult>`, empty when your function decided there was nothing to do. The Kotlin extension `executeOrNull` returns a nullable `DcbAppendResult` instead, so a no-op command reads as `null` rather than an `Optional`.
+The Java signature returns `Optional<DcbAppendResult>`, empty when your function decided there was nothing to do. The Kotlin extension `executeOrNull` returns a nullable `DcbAppendResult` instead, so a no-op command returns `null`.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -88,9 +93,14 @@ Hand-writing a `TagGenerator` works, but for the common case, where an event's o
 
 ## Coupling a decider to a boundary
 
-A `DcbDecider` couples three things a feature would otherwise have to keep in sync by hand: the plain `Decider` (decide and evolve), a function from command to the `DcbCriteria` boundary that command needs, and a `TagGenerator` for the events it emits. Build one with `DcbDecider.create(...)` (or `DcbDecider.from` around an existing `Decider`), or the Kotlin `dcbDecider(...)` factory. In Kotlin you can also turn an existing `Decider` into a `DcbDecider` with the `toDcb { ... }` extension, supplying the `criteria` and `tags` for the boundary.
+A `DcbDecider` couples three things a feature would otherwise have to keep in sync by hand: the plain `Decider` (decide and evolve), a function from command to the `DcbCriteria` boundary that command needs, and a `TagGenerator` for the events it emits. Create one with:
 
-A `DcbDecider` knows both how to decide and which `DcbCriteria` to read for a command, so running it is a single call, either the Kotlin DSL's `execute(command, dcbDecider)` or, from Java, a `DcbDeciderApplicationService` wrapping the DCB application service. Either one asks the decider for the command's boundary, reads the matching events, decides, tags the new events with the decider's own `TagGenerator`, and appends, all without you naming a `DcbCriteria` at the call site.
+* `DcbDecider.create(...)`
+* `DcbDecider.from(...)` around an existing `Decider`
+* the Kotlin `dcbDecider(...)` factory
+* the Kotlin `toDcb { ... }` extension on an existing `Decider`, supplying the `criteria` and `tags` for the boundary
+
+Running one is a single call, either the Kotlin DSL's `execute(command, dcbDecider)` or, from Java, a `DcbDeciderApplicationService` wrapping the DCB application service. You don't name a `DcbCriteria` at the call site, because the service takes the boundary and the tags from the decider.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -130,11 +140,11 @@ A `DcbDecider` knows both how to decide and which `DcbCriteria` to read for a co
   </TabItem>
 </Tabs>
 
-`DcbDeciderApplicationService` also has an `execute(DcbCriteria, List<C>, DcbDecider<C, S, E>)` overload for a caller that has already resolved the boundary itself, so the criteria don't have to come from the decider a second time.
+`DcbDeciderApplicationService` also has an `execute(DcbCriteria, List<C>, DcbDecider<C, S, E>)` overload for a caller that has already resolved the boundary itself, so the criteria are not taken from the decider again.
 
 ## Subscribing to DCB events
 
-A DCB read model needs to see DCB events as they are written, and for a durable one, catch up on history first. `@DcbSubscription` declares the subscription, and the Spring Boot starter starts it and keeps its position. It is the DCB counterpart to [`@StreamSubscription`](/docs/spring-boot/subscription-annotations/), filtering by event types and tags instead of an Occurrent `Filter`, and starting at a `position` instead of a time.
+A DCB read model sees DCB events as they are written, and a durable one catches up on history first. `@DcbSubscription` declares the subscription, and the Spring Boot starter starts it and keeps its position. It is the DCB counterpart to [`@StreamSubscription`](/docs/spring-boot/subscription-annotations/). It filters by event types and tags, and starts at a `position`.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -156,7 +166,7 @@ A DCB read model needs to see DCB events as they are written, and for a durable 
   </TabItem>
 </Tabs>
 
-For an ephemeral, per-connection subscription you start and cancel by hand, a Server-Sent-Events feed scoped to one request, for example, inject the `DcbSubscriptions` DSL instead and call `subscribe` (or the Kotlin `subscribeDcb`) directly, passing a `DcbCriteria` and a `DcbStartAt`. `DcbStartAt.beginning()` replays the whole DCB sequence by position before switching to live delivery, the same catch-up behavior `@DcbSubscription`'s `startAt = DcbStartPosition.BEGINNING` gives you with the Spring Boot starter.
+For a subscription that lives only as long as one connection, such as a Server-Sent-Events feed for one request, inject the `DcbSubscriptions` DSL instead. Call `subscribe` (or the Kotlin `subscribeDcb`) directly, passing a `DcbCriteria` and a `DcbStartAt`. `DcbStartAt.beginning()` replays the whole DCB sequence by position before switching to live delivery, the same catch-up behavior `@DcbSubscription`'s `startAt = DcbStartPosition.BEGINNING` gives you with the Spring Boot starter.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -186,7 +196,14 @@ For an ephemeral, per-connection subscription you start and cancel by hand, a Se
   </TabItem>
 </Tabs>
 
-`@DcbSubscription` filters by the DCB query built from its `eventTypes` (matched as any-of, and taken from the handler's event parameter when left empty) and its `tags` (matched as all-of, each in `"key:value"` form and validated at startup so a malformed tag fails fast). `startAt = DcbStartPosition.BEGINNING` replays from the start of the DCB sequence, or use `startAtDcbPosition` to resume after a specific position instead.
+`@DcbSubscription` filters by the DCB query built from two attributes:
+
+| Attribute | Match | Notes |
+| --- | --- | --- |
+| `eventTypes` | Any of | Taken from the handler's event parameter when left empty |
+| `tags` | All of | Each in `"key:value"` form, validated at startup so a malformed tag fails fast |
+
+`startAt = DcbStartPosition.BEGINNING` replays from the start of the DCB sequence, or use `startAtDcbPosition` to resume after a specific position instead.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -219,7 +236,7 @@ For an ephemeral, per-connection subscription you start and cancel by hand, a Se
 
 ### Reading DCB metadata
 
-A DCB subscription handler can read the event's metadata the same way a stream subscription can. Declare an `org.occurrent.cloudevents.EventMetadata` parameter for the generic parts (stream id, version, `position`, and any CloudEvent extension), or an `org.occurrent.dsl.dcb.DcbEventMetadata` parameter for a DCB-focused view that also exposes the event's tags and its position as an `OptionalLong`. `DcbEventMetadata` wraps an `EventMetadata`, so `eventMetadata()` always gets you back to the generic view. In Kotlin there is also a `dcbTags` extension property on `EventMetadata`, for handlers that take the generic type.
+A DCB subscription handler can read the event's metadata the same way a stream subscription can. Declare an `org.occurrent.cloudevents.EventMetadata` parameter for the generic parts (stream id, version, `position`, and any CloudEvent extension), or an `org.occurrent.dsl.dcb.DcbEventMetadata` parameter for a DCB-focused view that also exposes the event's tags and its position as an `OptionalLong`. `DcbEventMetadata` wraps an `EventMetadata`, and `eventMetadata()` returns it. In Kotlin there is also a `dcbTags` extension property on `EventMetadata`, for handlers that take the generic type.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -250,7 +267,7 @@ A DCB subscription handler can read the event's metadata the same way a stream s
 
 ## Reactive DCB
 
-Everything above has a reactive counterpart, the same way Occurrent pairs a blocking and a reactive API everywhere else. The reactive types use the same criteria, tags, and append-condition types as the blocking ones:
+Everything above has a reactive counterpart. The reactive types use the same criteria, tags, and append-condition types as the blocking ones:
 
 | Component | Reactive behavior |
 | --- | --- |
@@ -258,6 +275,6 @@ Everything above has a reactive counterpart, the same way Occurrent pairs a bloc
 | `DcbApplicationService.execute(criteria, fn)` | Returns a `Mono<DcbAppendResult>` that completes empty when the domain function produced no new events. |
 | `DcbSubscriptions` | Has a Project Reactor variant, so a live subscription or a from-the-beginning catch-up works over `Flux`. |
 
-The domain function itself stays a plain synchronous `Function<List<E>, List<E>>`, because deciding is a pure computation over a list the read has already read into memory. Only the read and the append are reactive.
+The domain function itself stays a plain synchronous `Function<List<E>, List<E>>`, because deciding is a pure function of an in-memory list. Only the read and the append are reactive.
 
 <a id="dsls" />

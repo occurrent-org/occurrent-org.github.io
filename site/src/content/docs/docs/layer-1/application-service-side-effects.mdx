@@ -80,13 +80,13 @@ Pass it as a side effect in `ExecuteOptions`:
 
 `registerGameAsOngoingWhenGameWasStarted` is now called after the events returned from `WordGuessingGame.guessWord(..)` are written to the event store. You can combine `filter(...)` and `sideEffect(...)` on the same options object.
 
-A side effect is not the same as a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/). A side effect is a closure you pass at each call site, whereas a synchronous subscription is declared once and reacts to every matching write, the same way an asynchronous subscription does. Use a synchronous subscription when the reaction should be declared once and decoupled from the call, or should commit atomically with the write when you configure a [`TransactionExecutor`](/docs/layer-1/synchronous-subscriptions/#the-transaction-model).
+A side effect is not the same as a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/). A side effect is a closure you pass at each call site. A synchronous subscription is declared once and runs for every matching write. Use a synchronous subscription when the reaction should be declared once and decoupled from the call, or should commit atomically with the write when you configure a [`TransactionExecutor`](/docs/layer-1/synchronous-subscriptions/#the-transaction-model).
 
 The `SideEffect.executeSideEffect(...)` helper (formerly `PolicySideEffect.executePolicy(...)`) still works, but use `ExecuteOptions.sideEffect(...)` in new code.
 
 ## Application service transactional side-effects
 
-In the example above, writing the events to the event store and executing synchronous side effects is not an atomic operation. If your app crashes after one side effect has run but before the rest of the work completes, a retry runs the side effects again, so they must be safe to run twice.
+In the example above, writing the events to the event store and executing synchronous side effects is not an atomic operation. If your app crashes after the write but before every side effect has run, the remaining ones are lost. If it crashes after some have run and the command is retried, those run again, so side effects must be safe to run twice.
 
 If your side effects write data to the same database as the event store, you can use transactions to write everything atomically. With a [Spring EventStore](/docs/stores/mongodb-event-stores/#eventstore-with-spring-mongotemplate-blocking), wrap the Occurrent `ApplicationService` in your own `@Transactional` service:
 
@@ -175,4 +175,4 @@ applicationService.execute(
 }
 ```
 
-It's called `sideEffectOnList` rather than `sideEffect` because `ExecuteOptions` already has a Java `sideEffect(Consumer<List<E>>)` method, and a Kotlin extension with the same name would be shadowed by it. In Java, call that `sideEffect(...)` method directly with the whole list.
+Use `sideEffectOnList` from Kotlin, since a Kotlin extension named `sideEffect` would be shadowed by the Java `sideEffect(Consumer<List<E>>)` method that `ExecuteOptions` already has. In Java, call that `sideEffect(...)` method directly with the whole list.

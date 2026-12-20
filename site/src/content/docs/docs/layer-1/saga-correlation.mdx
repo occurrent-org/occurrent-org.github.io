@@ -15,11 +15,11 @@ The id is a plain `String` so it survives being persisted and read back unchange
 
 Three declarations set up correlation and start the saga, and all of them are available on the core and the flow DSL:
 
-* `correlate<T>` registers one event type's correlation. Use it when the types key differently, say an event that has `paymentId` in a saga otherwise keyed by `orderId`. Use it as well when you want `build()` to fail on an event type you forgot to correlate, which a `correlateAll` fallback would otherwise cover.
+* `correlate<T>` registers one event type's correlation. Use it when the types key differently, say an event that has `paymentId` in a saga otherwise keyed by `orderId`. Use it too when you want `build()` to fail on an event type you forgot to correlate. A `correlateAll` fallback would cover that type silently.
 * `correlateAll` registers a fallback used for every type that has no `correlate` correlation of its own. It fits a sealed event hierarchy exposing one shared id, `correlateAll { it.orderId }`, which is the common case and is what the examples on [Sagas](/docs/layer-1/sagas/) use. It can be set only once.
 * `startsOn` names the event type that creates an instance and optionally what to issue when it does. Correlation for that type comes from `correlate` or `correlateAll` like any other type.
 
-`build()` checks these rules. Every event type the saga handles has to be correlated, by its own `correlate` or by the fallback, and `build()` throws naming the type if one is not. Registering the same type through `correlate` twice throws instead of silently overwriting the first, and so does setting `correlateAll` twice.
+`build()` checks these rules. Every event type the saga handles has to be correlated, by its own `correlate` or by the fallback, and `build()` throws naming the type if one is not. Registering the same type through `correlate` twice throws, and so does setting `correlateAll` twice.
 
 At run time, two kinds of event are skipped without an error:
 
@@ -28,13 +28,13 @@ At run time, two kinds of event are skipped without an error:
 
 ## Declared event types<HeadingBadge text="Added in 0.33.0" />
 
-A saga's event types are also its subscription filter. Occurrent takes the types you registered through `startsOn`, `evolve`, `react`, a step's `on(...)` and an `event(...)` condition, asks the `CloudEventTypeMapper` for the CloudEvent type of each one, and subscribes on those.
+A saga's event types are also its subscription filter. Occurrent takes the types you registered through `startsOn`, `evolve`, `react`, a step's `on(...)` and an `event(...)` condition, maps each one to a CloudEvent type with the `CloudEventTypeMapper`, and subscribes on those types.
 
 The types are expanded and checked as described in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/). A saga declaring a sealed `OrderEvent` receives the concrete events stored under it.
 
-If a saga declares a type listed as refused in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/), `build()` throws `IllegalArgumentException` naming the type.
+If Occurrent can't find the concrete types of a type the saga declares, `build()` throws `IllegalArgumentException` naming the type. [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/) lists which types.
 
-To fix a refused declaration, [seal the hierarchy](/docs/layer-1/deriving-the-event-filter/#sealed-hierarchies) or [declare the concrete types](/docs/layer-1/deriving-the-event-filter/#concrete-event-types). On a saga, declaring the concrete types means one `react` or one `on(...)` per type. Handler lookup falls back through superclasses and interfaces, so you can register one shared method under each concrete type rather than writing a handler per type.
+To fix that, [seal the hierarchy](/docs/layer-1/deriving-the-event-filter/#sealed-hierarchies) or [declare the concrete types](/docs/layer-1/deriving-the-event-filter/#concrete-event-types). On a saga, declaring the concrete types means one `react` or one `on(...)` per type. Handler lookup falls back through superclasses and interfaces, so one shared method can be registered under each concrete type.
 
 If your own `CloudEventTypeMapper` maps a whole hierarchy to one CloudEvent type string, sealing the hierarchy and declaring the concrete types both still deliver those events, because the saga subscribes on that string. If a class you need to handle is neither final nor sealed and you can't change it, use `replacementFilter(..)` instead, as [Setting an explicit filter](/docs/layer-1/saga-correlation/#setting-an-explicit-filter) shows.
 
@@ -96,11 +96,11 @@ Because a filter is still derived, the hierarchy check from [Declared event type
   </TabItem>
 </Tabs>
 
-Setting a replacement switches off the hierarchy check for every event type the saga declares, not only for one whose concrete types you could not enumerate. An array or a primitive declared type is still refused.
+A replacement filter turns the hierarchy check off for every event type the saga declares. An array or a primitive declared type is still refused.
 
-The check belongs to `Saga.Builder`, `FlowSaga.Builder` and `Saga.create(...)` alone. A saga you implement directly, without a builder or the factory, never runs it at any `eventTypes()`. If a declared type's concrete types cannot all be found, that saga subscribes on a filter that misses events its own handlers would take. Declare the concrete types there, the same thing a builder would otherwise have insisted on.
+The check belongs to `Saga.Builder`, `FlowSaga.Builder` and `Saga.create(...)`. A saga you implement directly has no hierarchy check, so declare the concrete types yourself. Otherwise it subscribes on a filter that can miss events its own handlers would take.
 
-`Saga.create(...)` takes a replacement but not a narrowing, since the saga it returns is an anonymous implementation with nothing left to set afterwards. Implement `Saga` yourself for a narrowing, the same route the factory's own javadoc sends you down for `onStart` and `isTerminal`.
+`Saga.create(...)` takes a replacement but not a narrowing. Implement `Saga` yourself for a narrowing.
 
 Neither member checks the condition you give it. Make sure it admits:
 
@@ -109,14 +109,12 @@ Neither member checks the condition you give it. Make sure it admits:
 
 Two more things apply to a `replacementFilter`:
 
-* Every CloudEvent it admits is converted to a domain event before the saga sees it. Keep it inside what your `CloudEventConverter` can convert, since an event the converter can't convert fails that delivery instead of being skipped.
-* A flow saga appends every correlated event it receives to the instance's retained history before it looks at which branch handles it. So a replacement wider than the flow's own types grows that history.
+* Every CloudEvent it admits is converted to a domain event before the saga sees it. Keep it inside what your `CloudEventConverter` can convert, since an event the converter can't convert fails that delivery and is not skipped.
+* A flow saga appends every correlated event it receives to the instance's retained history before it looks at which branch handles it, so a replacement wider than the flow's own types grows that history. An event of a type the flow doesn't declare does not count toward a `stepWindow` cap, which [Counted conditions and `stepWindow`](/docs/layer-1/saga-step-conditions/#counted-conditions-and-stepwindow) explains.
 
-An event of a type the flow doesn't declare never counts toward a `stepWindow` cap. [Counted conditions and `stepWindow`](/docs/layer-1/saga-step-conditions/#counted-conditions-and-stepwindow) explains when the cap drops such an event, and why a step that only receives such events has no limit from `stepWindow`.
+A saga that declares no event types and sets no replacement gets a filter that matches every event. A narrowing on such a saga is the whole filter, so it has to stay inside what your `CloudEventConverter` can convert, like a `replacementFilter`.
 
-A saga that declares no event types and sets no replacement gets a filter that matches every event. A narrowing on such a saga then becomes the whole filter, so it has to stay inside what your `CloudEventConverter` can convert, the same as a `replacementFilter`.
-
-On a flow saga, either member can also change what a guard sees. A guard's `onlyIf` reads `ReceivedEvents`, so a filter that excludes an event type changes what `received.none(Rejected.class)` or `received.any(Rejected.class)` answers, and a branch can fire that would not have fired otherwise. Both members can do this. A narrowing removes event types, so `none(...)` can become true too early. A replacement can do the same when it leaves out a type the flow declares.
+On a flow saga, either member can also change what a guard sees. A guard's `onlyIf` reads `ReceivedEvents`, so a filter that excludes an event type changes what `received.none(Rejected.class)` or `received.any(Rejected.class)` answers, and a branch can fire that would not have fired otherwise. A narrowing, or a replacement that leaves out a type the flow declares, can make `none(...)` true too early.
 
 ## Event metadata
 
@@ -168,20 +166,20 @@ A flow branch takes the metadata first, the same order the subscription DSL uses
   </TabItem>
 </Tabs>
 
-Every event-only `evolve`, `react`, `onStart`, and flow `on(...)` keeps working unchanged. Plain code never has to opt in to metadata.
+An `evolve`, `react`, `onStart` or flow `on(...)` that takes only the event works as before, so you opt in to metadata only where you need it.
 
 A saga does not persist metadata itself, only the events it applies to its own state. If a reaction needs to remember something from the metadata beyond the current step, store the value in the saga's own state.
 
 ## Saga effects
 
-<a id="effects-are-data" />A reaction never performs an effect. It returns a list of `SagaEffect` values and the runner interprets them. There are four:
+<a id="effects-are-data" />A reaction returns a list of `SagaEffect` values and the runner performs them. The reaction itself calls nothing. There are four:
 
 * `issue(command)` hands a command to the dispatcher. It has no routing information, because the command already contains the id of its target.
 * `startTimeout(name, Duration)` arms (or re-arms) a named timer to fire after a relative duration.
 * `startTimeoutAt(name, Instant)` arms a timer for an absolute, data-derived instant.
 * `cancelTimeout(name)` cancels a running timer, a no-op if none is running.
 
-Timers use `Duration` and `Instant`, never the [deadline module](/docs/stores/deadlines/). A reaction returns effects as plain values and calls nothing, so it is a pure function. A relative `Duration` is resolved against the clock by the runner when it stores the timer, not inside `react`, so the same reaction returns the same effect values every time and you can assert on them with plain equality.
+Timers use `Duration` and `Instant`, not the [deadline module](/docs/stores/deadlines/). A reaction is a pure function, because its output is plain values. A relative `Duration` is resolved against the clock by the runner when it stores the timer, not inside `react`, so the same reaction returns the same effect values every time and you can assert on them with plain equality.
 
 The example below uses three of them. Reserving payment issues a command and arms the payment timer, and reserving it successfully issues another command and disarms that same timer:
 

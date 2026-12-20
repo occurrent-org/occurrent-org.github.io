@@ -9,7 +9,7 @@ addedIn: "0.34.0"
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-A projection, a `SnapshotView`, a saga, a subscription and a query all say which event types they handle, and Occurrent turns that list into the filter that selects events for them. An application service's `ExecuteFilter` and a `DcbCriteriaBuilder` criterion name event types the same way. There is no separate list of subscribed types to keep in sync with the handlers.
+A projection, a `SnapshotView`, a saga, a subscription and a query all say which event types they handle, and Occurrent derives the event filter from that list, so there is no separate list of subscribed types to keep in sync with the handlers. An application service's `ExecuteFilter` and a `DcbCriteriaBuilder` criterion name event types the same way.
 
 A sealed type is expanded into every concrete type it permits, all the way down, so it selects more than the type you named. A projection with one handler on a sealed `OrderEvent` asks for `OrderEvent`, `OrderPlaced` and `PaymentReserved`, and receives the concrete events stored under that hierarchy:
 
@@ -48,7 +48,11 @@ A sealed type is expanded into every concrete type it permits, all the way down,
   </TabItem>
 </Tabs>
 
-When Occurrent can't find the concrete types, it throws an `IllegalArgumentException` and the message contains the type name. That is a refused declaration, and it happens for these declared types:
+:::caution
+A projection or a `SnapshotView` with no handlers, and `filterFromEventTypes` given no types, match every event. [Empty type lists](/docs/layer-1/deriving-the-event-filter/#empty-type-lists) has the details.
+:::
+
+Occurrent throws an `IllegalArgumentException` containing the type name when it can't find the concrete types of a declared type. That happens for these declared types:
 
 | Declared type | Java | Kotlin |
 | - | - | - |
@@ -63,25 +67,19 @@ A final class is accepted, and so is a sealed type whose subtypes are all sealed
 
 A `sealed class` you can instantiate is accepted too. Its filter names the class itself as well as every type it permits.
 
-Enums are accepted as well, including ones whose constants have bodies, and so is a sealed interface that permits an enum. A constant with a body is stored under its own class, `PaymentEvent$Reserved` for example, while a constant without one is stored under the enum class itself. Decide whether a constant has a body before you have events in the store. Adding or removing a constant's body later changes the type it is stored under, so events stored before the change no longer match.
+An enum is accepted, and so is a sealed interface that permits one. A constant with a body is stored under its own class (`PaymentEvent$Reserved`), and one without a body under the enum class. Adding or removing a constant's body later changes the type it is stored under, so events stored before the change no longer match.
 
-The exception is thrown when the filter is derived, and each place derives it at a different moment. None of them waits until an event is delivered.
+The exception is thrown when the filter is derived, which is never at delivery time:
 
-| Where you declared the types | Where a refusal is thrown |
+| Where you declared the types | Where the exception is thrown |
 | - | - |
-| A `Projection` started by `ProjectionRunner.project(..)` | that call |
-| A `Projection` given to `DomainEventFeed.register(..)` or `CatchupProjectionFeed.create(..)` | that call |
-| A `Projection` read on demand with `Projections.project(projection, queries)` | that read |
-| A `@Projection` or `@Snapshot` factory method | Spring Boot startup, while the bean is processed |
-| `@Subscription`, `@StreamSubscription`, `@SynchronousSubscription` and `@DcbSubscription` | Spring Boot startup |
-| The [subscription DSL](/docs/layer-1/subscribing-to-domain-events/)'s `subscribe(..)`, and `filterFromEventTypes` under it | that call |
-| `DomainEventQueries.query(Class..)` and `query(Collection)` | each query |
+| A `Projection` given to `ProjectionRunner.project(..)`, `DomainEventFeed.register(..)` or `CatchupProjectionFeed.create(..)`, a saga made with `Saga.create(..)`, the [subscription DSL](/docs/layer-1/subscribing-to-domain-events/)'s `subscribe(..)` and `filterFromEventTypes`, and `DcbCriteriaBuilder.type(..)` or `types(..)` | That call |
 | A saga built with `Saga.Builder` or `FlowSaga.Builder` | `build()` |
-| A saga made with the `Saga.create(..)` factory | that call |
-| `ExecuteFilter.type(..)` or `includeTypes(..)`, and Kotlin's `ExecuteFilters` equivalents | each application service `execute(..)` call given that filter |
-| `DcbCriteriaBuilder.type(..)` or `types(..)` | that call |
+| A `Projection` read on demand with `Projections.project(projection, queries)`, and `DomainEventQueries.query(Class..)` or `query(Collection)` | Each read or query |
+| `ExecuteFilter.type(..)` or `includeTypes(..)`, and Kotlin's `ExecuteFilters` equivalents | Each application service `execute(..)` call given that filter |
+| A `@Projection` or `@Snapshot` factory method, `@Subscription`, `@StreamSubscription`, `@SynchronousSubscription` and `@DcbSubscription` | Spring Boot startup |
 
-`ExecuteFilter.excludeTypes(..)` excludes more than the declared type, because excluding a supertype has to exclude everything under it:
+`ExecuteFilter.excludeTypes(..)` works differently, because excluding a supertype has to exclude everything under it:
 
 | Declared type | What `excludeTypes(..)` does |
 | - | - |
@@ -94,7 +92,7 @@ A `DcbCriteriaBuilder` seeded with a boundary that excludes types can fail in on
 
 A criterion built from a sealed type also matches every concrete type it permits when you use it in `DcbAppendCondition.failIfEventsMatch(..)`, so the append fails on a concurrent write of any of them.
 
-There are three ways to fix a refused declaration, and which one fits depends on who owns the events.
+There are three ways to fix the exception, and which one fits depends on who owns the events.
 
 ## Sealed hierarchies
 
@@ -148,11 +146,7 @@ For a concrete class that is neither final nor sealed, marking it `final` is the
 * An application service takes `ExecuteFilter.from(StreamReadFilter)` in place of `type(..)` or `includeTypes(..)`.
 * `DcbCriteriaBuilder` has none, so build the criterion from CloudEvent type strings with `DcbCriteria.type(String)` or `DcbCriteria.types(String, ..)`.
 
-If you wrote a `CloudEventTypeMapper` that maps a whole hierarchy onto one CloudEvent type string, use an explicit filter. Under such a mapper:
-
-* A declaration the table above refuses is still refused, because the check reads the class hierarchy and never asks the mapper.
-* A concrete class that is neither final nor sealed is one of the refused declarations, so if you can't change such a class, set an explicit filter.
-* Declaring the concrete types still selects their events. The filter it derives matches the whole hierarchy rather than only the types you listed, because every one of them maps to that same string.
+If you wrote a `CloudEventTypeMapper` that maps a whole hierarchy onto one CloudEvent type string, a declaration the table above rejects is still rejected, because the check reads the class hierarchy and does not ask the mapper. If you can't change a concrete class that is neither final nor sealed, set an explicit filter. Declaring the concrete types still selects their events, and the derived filter matches the whole hierarchy, because every one of them maps to that same string.
 
 ## Empty type lists
 

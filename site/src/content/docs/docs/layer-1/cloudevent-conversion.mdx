@@ -99,7 +99,7 @@ Next you can instantiate it like this:
   </TabItem>
 </Tabs>
 
-The builder configures how attributes of the domain event are represented in the cloud event. Its `typeMapper(..)` takes a `CloudEventTypeMapper`, which decides the cloud event type string for each domain event class. In production, you almost certainly want to change the way the `JacksonCloudEventConverter` generates the cloud event type from the domain event. By default, the cloud event type is the fully-qualified class name of the domain event class. For example:
+The builder configures how attributes of the domain event are represented in the cloud event. Its `typeMapper(..)` takes a `CloudEventTypeMapper`, which decides the cloud event type string for each domain event class. By default, `JacksonCloudEventConverter` uses the fully-qualified class name of the domain event class as the cloud event type. For example:
 
 ```java
 import org.occurrent.application.converter.jackson3.JacksonCloudEventConverter;
@@ -108,7 +108,7 @@ CloudEventConverter<MyDomainEvent> cloudEventConverter = new JacksonCloudEventCo
 CloudEvent cloudEvent = cloudEventConverter.toCloudEvent(new SomeDomainEvent());
 ```
 
-Then `cloudEvent.getType()` will return `com.mycompany.SomeDomainEvent`. Typically, you want to decouple the cloud event type from the fully-qualified name of the class. `JacksonCloudEventConverter` lets you make `cloudEvent.getType()` return `SomeDomainEvent` instead, with the builder:
+Then `cloudEvent.getType()` will return `com.mycompany.SomeDomainEvent`. In production you typically want to decouple the cloud event type from the fully-qualified name of the class. `JacksonCloudEventConverter` lets you make `cloudEvent.getType()` return `SomeDomainEvent` instead, with the builder:
 
 ```java
 import org.occurrent.application.converter.jackson3.JacksonCloudEventConverter;
@@ -126,7 +126,7 @@ You can implement your own type mapper and pass it to the builder above, or use 
 CloudEventTypeMapper<MyDomainEvent> typeMapper = ReflectionCloudEventTypeMapper.simple(MyDomainEvent.class);
 ```
 
-This will create an instance of `ReflectionCloudEventTypeMapper` that uses the simple name of the domain event as cloud event type. But when deriving the domain event type from the cloud event, the `ReflectionCloudEventTypeMapper` will prepend the package name of supplied domain event type (`MyDomainEvent`) to the cloud event type, thus reconstructing the fully-qualified name of the class. For this to work, _all_ domain events must reside in exactly the same package as `MyDomainEvent`.
+This will create an instance of `ReflectionCloudEventTypeMapper` that uses the simple name of the domain event as cloud event type. But when deriving the domain event type from the cloud event, the `ReflectionCloudEventTypeMapper` will prepend the package name of supplied domain event type (`MyDomainEvent`) to the cloud event type, thus reconstructing the fully-qualified name of the class. For this to work, _all_ domain events must be in the same package as `MyDomainEvent`.
 
 Another approach would be to supply a higher-order function that knows how to map the cloud event type back into a domain event class.
 
@@ -134,9 +134,9 @@ Another approach would be to supply a higher-order function that knows how to ma
 CloudEventTypeMapper<MyDomainEvent> typeMapper = ReflectionCloudEventTypeMapper.simple(cloudEventType -> ...);
 ```
 
-Again, this will create an instance of `ReflectionCloudEventTypeMapper` that uses the simple name of the domain event as cloud event type, but you are responsible to, somehow, map the cloud event type (`cloudEventType`) back into a domain event class.
+Again, this will create an instance of `ReflectionCloudEventTypeMapper` that uses the simple name of the domain event as cloud event type, but you must map the cloud event type (`cloudEventType`) back into a domain event class yourself.
 
-Decoupling the class name from the event name is recommended. To do that without reflection, implement the [org.occurrent.application.converter.typemapper.CloudEventTypeMapper](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/application/cloudevent-type-mapper/api/src/main/java/org/occurrent/application/converter/typemapper/CloudEventTypeMapper.java) interface yourself.
+To decouple the class name from the event name without reflection, implement the [org.occurrent.application.converter.typemapper.CloudEventTypeMapper](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/application/cloudevent-type-mapper/api/src/main/java/org/occurrent/application/converter/typemapper/CloudEventTypeMapper.java) interface yourself.
 
 The builder can truncate the cloud event time to a given precision with `timePrecision(ChronoUnit)` (added in 0.20.5):
 
@@ -158,7 +158,7 @@ The builder can truncate the cloud event time to a given precision with `timePre
   </TabItem>
 </Tabs>
 
-This is needed when the event store uses `TimeRepresentation.DATE`, which cannot store sub-millisecond precision. `Instant.now()` and `OffsetDateTime.now()` can have microsecond or nanosecond precision, depending on the JDK and platform, and an append with such a time would otherwise fail. `RFC_3339_STRING` keeps full precision.
+This is needed when the event store uses `TimeRepresentation.DATE`, which cannot store sub-millisecond precision. `Instant.now()` and `OffsetDateTime.now()` can have microsecond or nanosecond precision, depending on the JDK and platform, and appending an event with such a time would fail. `RFC_3339_STRING` keeps full precision.
 
 ### Jackson 2 compatibility
 

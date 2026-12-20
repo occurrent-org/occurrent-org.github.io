@@ -12,9 +12,7 @@ import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
 The subscriptions described so far are asynchronous, except the [push subscription](/docs/layer-0/push-subscription/), which runs on the thread that hands it the event. The others run on their own thread, driven by a MongoDB change stream, a catch-up replay, or an in-memory background dispatcher, and they fire only after the write has committed. That is the right default for a read model that is allowed to lag the write slightly, and for anything that must survive a restart or run cluster-wide.
 
-Sometimes you want the opposite. A synchronous subscription runs on the writer thread, before `execute` returns, so a projection is updated in the same call that produced the events, and (when a transaction is available) in the same transaction as the write. You declare it once, decoupled from the call site, exactly the way you declare an asynchronous subscription, but the application service invokes it inline on every matching write instead of off a change stream.
-
-You choose synchronous or asynchronous per subscription, and `execute` has no flag for it.
+A synchronous subscription is the opposite. It runs on the writer thread, before `execute` returns, so a projection is updated in the same call that produced the events, and in the same transaction as the write when a transaction is available. You declare it once, decoupled from the call site, like an asynchronous subscription. The application service invokes it inline on every matching write instead of off a change stream. You choose synchronous or asynchronous per subscription.
 
 Use a synchronous subscription when the reaction must be visible the moment `execute` returns, or must commit atomically with the write. Keep using an asynchronous [subscription](/docs/layer-0/subscriptions/) for anything that should run cluster-wide, replay from history, or survive a crash. For a per-call alternative, see [synchronous side effects](/docs/layer-1/application-service-side-effects/#synchronous-side-effects).
 
@@ -76,13 +74,9 @@ Because it matches entirely in memory, `new SynchronousSubscriptionModel()` refu
 
 Like every other subscription model, a `SynchronousSubscriptionModel` can be stopped, started, paused per subscription, cancelled and shut down. Pausing or stopping a synchronous subscription loses the events written meanwhile, because nothing replays them.
 
-An asynchronous subscription reads a change stream or replays history, so pausing it only withholds delivery. The events stay in the event store, and resuming, or a catch-up, picks them up later. A synchronous subscription is a direct call on the writer's thread, so an event written while it's paused is never handed to that handler, and resuming does not replay it.
+An asynchronous subscription reads a change stream or replays history, so pausing it only withholds delivery. The events stay in the event store, and resuming, or a catch-up, picks them up later. A synchronous subscription is a direct call on the writer's thread, so an event written while it's paused is never handed to that handler, and resuming does not replay it. Writes still succeed, and the projection misses them. In a test that is useful: pausing a synchronous subscription means the handler does not see the next event you write, whereas pausing an asynchronous one only defers it. See the [subscription life cycle](/docs/testing/integration-testing/#using-the-subscription-life-cycle).
 
-Writes still succeed while the subscription is stopped, and the projection silently misses them. An application that stops its subscriptions and keeps accepting writes gets exactly that gap.
-
-The [subscription life cycle](/docs/testing/integration-testing/#using-the-subscription-life-cycle) is useful in a test for the same reason. In a test, pausing a synchronous subscription guarantees the handler never sees the next event you write, whereas pausing an asynchronous one only defers it until you resume.
-
-`shutdown()` is one-way. Once a `SynchronousSubscriptionModel` is shut down, there's no `start()` back to a working state.
+`shutdown()` is one-way. Once a `SynchronousSubscriptionModel` is shut down, it can't be started again.
 
 ## The transaction model
 
@@ -104,11 +98,11 @@ Best-effort against transactional, side by side:
 | Handler runs | before commit, in the write transaction | after the store already committed |
 | Handler throws | write and handler roll back together | events stay committed, `execute` still throws |
 | Crash mid-way | nothing committed, safe | the reaction can be lost, with no replay |
-| Guarantee | atomic, exactly-once with the write | synchronous, at-most-once, no rollback |
+| Guarantee | atomic with the write | synchronous, at-most-once, no rollback |
 
-If handler side effects matter, prefer a `TransactionExecutor`. With the best-effort default, an exception from `execute` doesn't tell you whether the write happened.
+If handler side effects matter, prefer a `TransactionExecutor`. With the best-effort default, `execute` throws when a handler throws even though the write has already committed, so the exception doesn't tell you whether the events were written.
 
-This mirrors the split Axon draws between a Subscribing Event Processor, which runs in the publishing thread inside the publish transaction and can roll it back, and a Tracking Event Processor, which runs on its own thread with a token store for replay.
+This is the split Axon draws between a Subscribing Event Processor, which runs in the publishing thread inside the publish transaction and can roll it back, and a Tracking Event Processor, which runs on its own thread with a token store for replay.
 
 :::tip[Using Spring Boot?]
 The starter wires `SpringTransactionExecutor` by default, and `@SynchronousSubscription` registers a handler. A handler's own `@Transactional` takes effect because the annotation processor invokes the handler through its Spring proxy rather than the raw target. See [What the starter configures](/docs/spring-boot/what-the-starter-configures/#synchronous-subscriptions).

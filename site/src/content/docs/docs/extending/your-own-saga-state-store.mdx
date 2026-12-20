@@ -1,0 +1,28 @@
+---
+title: "Writing your own SagaStateStore"
+description: "What a SagaStateStore of your own implements to run sagas and to support quarantine."
+sidebar:
+  order: 30
+addedIn: "0.34.0"
+---
+
+A saga runs against a `SagaStateStore`. `SagaStateStore.inMemory()` and `SpringMongoSagaStateStore` ship with Occurrent, and this page is for the case where you write your own. Observing instances and quarantine are described in [Observing sagas](/docs/layer-1/observing-sagas/).
+
+## Listing instances
+
+`find(sagaId)` is enough to run sagas. `SagaInstances.of(store).findByStatus(...)` works only on a store that also implements `SagaStateStoreQueries`, and throws an `UnsupportedOperationException` on one that does not. A store of your own therefore does not have to answer an ordered query it has no use for.
+
+`findByStatus` must return instances whose `updatedAt` is strictly before the instant it gets, least recently updated first, at most `limit` of them. `limit` is a bound and not a page, because many instances can share one millisecond of `updatedAt`, and a second query that resumed "after that timestamp" would skip the rest of them. [ADR 0070](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0070-saga-instance-observation.md) has the contract.
+
+## Quarantine on an instance whose state no longer decodes
+
+<a id="quarantine-on-a-sagastatestore-of-your-own" />A store of your own needs two more members before quarantine works on an instance whose state can no longer be decoded, which is what a renamed event class or a changed converter produces. That instance is very often the one you most want quarantined, since it fails on every event addressed to it.
+
+* `findWithoutState(sagaId)` reads an instance without decoding its state. It returns an envelope whose `state()` is `null` and whose other members are all filled in, the way `findByStatus` already does.
+* `compareAndSaveWithoutState(sagaId, envelope, expectedVersion)` writes one back under the same compare-and-set rule as `compareAndSave`. It leaves the stored state where it is, so the state the instance stopped on is still there when you repair the converter.
+
+Both are `default` methods that call `find` and `compareAndSave`. A store that does not override them compiles and runs sagas as before, but the runner never quarantines an instance it cannot decode, because its own read throws on that instance for the same reason yours does.
+
+Override both or neither. The runner saves the envelope it read, so a store that reads without the state and then writes the whole envelope back replaces the stored state with `null`.
+
+`SpringMongoSagaStateStore` overrides both. `SagaStateStore.inMemory()` does not, since it holds each envelope as an object and nothing there can fail to decode. `SagaInstances.find(sagaId)` uses `findWithoutState` too, so looking up one instance by id also works for an instance whose state no longer decodes. [ADR 0134](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0134-a-saga-instance-that-keeps-failing-is-quarantined-at-its-own-position.md) gives the reasoning.

@@ -9,7 +9,7 @@ layer: "1"
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-A "saga" represents and coordinates a long-lived business process (where "long-lived" is kind of arbitrary). This is an advanced subject, so try other means first. A [policy](/docs/overview/concepts/#policy) is often enough, and [DCB](/docs/layer-0/dcb-event-store/) covers the case where two rules must hold in one append.
+A "saga" represents and coordinates a long-lived business process. This is an advanced subject, so try other means first. A [policy](/docs/overview/concepts/#policy) is often enough, and [DCB](/docs/layer-0/dcb-event-store/) covers the case where two rules must hold in one append.
 
 When you do need a saga, use Occurrent's [Saga DSL](/docs/layer-1/sagas/#saga-dsl) below. It lets you write a process manager in plain code, with timers and correlation, and it has [Spring Boot support](/docs/spring-boot/saga-annotation/).
 
@@ -71,15 +71,17 @@ Here is the order-fulfillment process. `OrderPlaced` reserves payment and arms a
   </TabItem>
 </Tabs>
 
-A saga is not a substitute for a [Dynamic Consistency Boundary](/docs/layer-0/dcb-event-store/). When two rules must hold atomically in one append, express both as a single `DcbCriteria` and let one decider decide against them together. One append checks both rules, so there is no saga state to store and no moment when only one rule holds. Use a saga when the process crosses boundaries and involves time. The "cancel if payment is not reserved within 30 minutes" rule has no single append at which both facts are known, because the payment may never arrive and the deciding write has to be triggered by the passage of time rather than by an event.
+A saga is not a substitute for a [Dynamic Consistency Boundary](/docs/layer-0/dcb-event-store/). When two rules must hold atomically in one append, express both as a single `DcbCriteria` and let one decider decide against them together. One append checks both rules, so there is no saga state to store and no moment when only one rule holds.
 
-There are two ways to write a saga, and both produce the same `Saga<E, S, C>`, so the runner only ever runs one kind of thing. The flow DSL above is the shorthand for the common case, a linear process moving through a few named steps. Underneath it is the core DSL, an explicit `evolve` and `react` per event type. Use the flow DSL when your process is a small sequence of steps, and drop to the core DSL when it is not.
+Use a saga when the process crosses boundaries and involves time. "Cancel if payment is not reserved within 30 minutes" is one, because the payment may never arrive and the passage of time has to trigger the deciding write.
+
+There are two ways to write a saga, and both produce a `Saga<E, S, C>`, which is what the runner runs. The flow DSL above is the shorthand for the common case, a linear process moving through a few named steps. Underneath it is the core DSL, an explicit `evolve` and `react` per event type. Use the flow DSL when your process is a small sequence of steps, and drop to the core DSL when it is not.
 
 ### The core DSL
 
 The core DSL is `Saga.builder(...)` in Java and `saga(...) { }` in Kotlin. Both take an initial state, or none when the state should start out as `null`. Without one, the state's type is nullable, `@Nullable S` in Java and `S?` in Kotlin.
 
-You register, per event type, an `evolve` that applies the event to state and a `react` that decides what to do now that the event has been applied. They are separate because rehydrating an instance from history calls only `evolve`, so replay can never re-issue a command.
+You register, per event type, an `evolve` that applies the event to state and a `react` that decides what to do now that the event has been applied. They are separate because rebuilding an instance from its history calls only `evolve`, so a replay does not re-issue commands.
 
 Timers get their own `evolveOnTimeout` and `reactOnTimeout`, keyed by name.
 
@@ -199,7 +201,7 @@ For a step with branches and a timeout, follow the order-fulfillment example abo
 
 `on<PlayerJoined>(then = end)` above has no reaction at all. A branch, timeout or start that issues nothing omits it, in Java through a `StepBuilder` overload that takes no reaction.
 
-When there is a reaction, it returns what `issue` gives back rather than nothing. That is what makes the mistake below a compile error instead of a saga that silently does nothing at runtime, since a Kotlin lambda expecting `Unit` would have accepted the command and discarded it:
+A reaction must return what `issue` gives back, so a forgotten `issue` fails to compile. A lambda that returned `Unit` would accept the command and silently discard it:
 
 ```kotlin
 // Does not compile, the command is produced and never issued
@@ -223,7 +225,7 @@ on<PaymentReserved>(then = end) {
 }
 ```
 
-Kotlin's `when` expression works the same way as the `if` above. Every branch must end on a command or on `nothing`. Issuing no command is an outcome in its own right rather than an omission, which is what the word is for.
+Kotlin's `when` expression works the same way as the `if` above. Every branch must end on a command or on `nothing`. `nothing` means the reaction issues no command.
 
 ```kotlin
 on<PaymentReserved>(then = end) {
@@ -236,7 +238,7 @@ on<PaymentReserved>(then = end) {
 
 In Java a reaction returns the list of commands to issue, so returning an empty list issues nothing.
 
-`nothing` means there is nothing to issue, not that nothing happens. The branch still fires and still follows its `then`, so the flow advances either way.
+A branch whose reaction ends on `nothing` still fires and follows its `then`, so the flow advances.
 
 #### Reaction parameters and `ReceivedEvents`
 
@@ -263,13 +265,17 @@ The other accessors ask about an event type rather than about the start event. J
 
 Not every callback reads the same amount of an instance's history. [Callback visibility](/docs/layer-1/saga-step-conditions/#callback-visibility) on the step conditions page lists which events each callback sees.
 
-Those reified accessors are Kotlin extensions, so a file outside the `org.occurrent.dsl.saga.flow` package imports each one it uses, `import org.occurrent.dsl.saga.flow.initiating` for the example above. Leaving that import out for `initiating` specifically does not report a missing extension. `ReceivedEvents` also has a no-arg `initiating()` member, and a member wins over an extension, so the compiler points at that member with "No type arguments expected" and sends you looking in the wrong place.
+Those reified accessors are Kotlin extensions, so a file outside the `org.occurrent.dsl.saga.flow` package imports each one it uses, `import org.occurrent.dsl.saga.flow.initiating` for the example above.
+
+:::tip
+If you leave out the import for `initiating`, the compiler does not report a missing extension. `ReceivedEvents` has a no-arg `initiating()` member that wins over the extension, so the error is "No type arguments expected".
+:::
 
 #### Loops and absolute timeouts
 
 The timeouts so far have all been `timeout(after = ...)`, which fires once a relative duration has elapsed. `timeout(at = { received -> ... })` fires at an absolute `Instant` computed from the received events instead, an auction's end time for example.
 
-A `transitionTo` names any step, including the current one, which is how a flow expresses a loop. In the example below, an auction stays open as long as bids keep arriving. Each `BidPlaced` transitions the `bidding` step back to itself, and an absolute timeout closes it once its end time passes. Re-entering the step re-arms its timeout, but because the deadline comes from the initiating event, the timeout still fires at the auction's original end time rather than sliding forward on every bid:
+A `transitionTo` names any step, including the current one, which is how a flow expresses a loop. In the example below, an auction stays open as long as bids keep arriving. Each `BidPlaced` transitions the `bidding` step back to itself, and an absolute timeout closes it once its end time passes. Re-entering the step re-arms its timeout. The deadline comes from the initiating event, so the timeout fires at the auction's original end time and does not move on every bid:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
