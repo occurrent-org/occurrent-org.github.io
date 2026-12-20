@@ -242,7 +242,7 @@ A branch whose reaction ends on `nothing` still fires and follows its `then`, so
 
 #### Reaction parameters and `ReceivedEvents`
 
-<a id="what-a-reaction-reads" />An `on<T>` branch's reaction is handed the event that fired it, the way `on<PaymentReserved>(then = end) { payment -> ... }` is handed the `PaymentReserved`. A timeout has no such event, so its reaction takes a `received` parameter instead, the way the game lobby's does:
+<a id="what-a-reaction-reads" />An `on<T>` branch's reaction receives the event that fired it, the way `on<PaymentReserved>(then = end) { payment -> ... }` receives the `PaymentReserved`. A timeout has no such event, so its reaction takes a `received` parameter instead, the way the game lobby's does:
 
 ```kotlin
 timeout(after = Duration.ofMinutes(10), then = end) { received ->
@@ -263,7 +263,7 @@ The other accessors ask about an event type rather than about the start event. J
 | `none<T>()` | Whether no event of that type has arrived. | A `boolean`. |
 | `asList()` | The kept events in arrival order. | A `List<E>`. |
 
-Not every callback reads the same amount of an instance's history. [Callback visibility](/docs/layer-1/saga-step-conditions/#callback-visibility) on the step conditions page lists which events each callback sees.
+Not every callback reads the same amount of an instance's history. [Callback visibility](/docs/layer-1/saga-step-conditions/#callback-visibility) on the step conditions page lists which events each callback can read.
 
 Those reified accessors are Kotlin extensions, so a file outside the `org.occurrent.dsl.saga.flow` package imports each one it uses, `import org.occurrent.dsl.saga.flow.initiating` for the example above.
 

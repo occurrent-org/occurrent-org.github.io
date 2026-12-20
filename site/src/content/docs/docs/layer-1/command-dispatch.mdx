@@ -172,16 +172,58 @@ The starter registers a `StreamIdResolver` bean for you. See [What the starter c
 
 Delivery is at-least-once, so whatever `dispatch` calls into must be safe to run twice on the same command.
 
-A saga dispatches before it saves its own state, so a failure part way through a reaction's commands makes the redelivery issue the earlier ones again. [Delivery contract](/docs/layer-1/saga-delivery/#delivery-contract) has the details. For a receiver backed by an `ApplicationService` the repeat is harmless, because it re-reads the stream and the target rejects a command it has already applied. For something external that isn't safe to repeat, such as sending an email or charging a card, the repeated prefix is the thing to watch out for.
+A saga dispatches before it saves its own state. If a reaction fails part way through its commands, the redelivery issues the earlier ones again. [Delivery contract](/docs/layer-1/saga-delivery/#delivery-contract) has the details. What to do about the repeat depends on the receiver:
 
-There is a second, optional method, `void dispatchAll(List<C> commands)`. A saga passes one reaction's whole command list to it in a single call. The default implementation dispatches them one at a time, which is what a plain lambda dispatcher gets. Every dispatcher from [`CommandDispatchers`](/docs/layer-1/command-dispatch/#convenience-factories) overrides it, so you get batching without asking for it.
+* A receiver backed by an `ApplicationService` is safe. It re-reads the stream, and the target rejects a command it has already applied.
+* Something external that isn't safe to repeat, such as sending an email or charging a card, is where the repeated prefix hurts.
+
+### Batching a reaction's commands
+
+`CommandDispatcher` has a second, optional method, `void dispatchAll(List<C> commands)`. A saga passes one reaction's whole command list to it in a single call. The default implementation dispatches them one at a time, which is what a plain lambda dispatcher gets. Every dispatcher from [`CommandDispatchers`](/docs/layer-1/command-dispatch/#convenience-factories) overrides it, so you get batching without asking for it.
+
+Only consecutive commands aimed at the same stream, or the same [DCB](/docs/layer-1/dcb-with-domain-events/) boundary, are batched, and dispatch keeps their order:
 
 | Commands in the reaction | Appends |
 | --- | --- |
 | Three to order A | One. If one of them fails, none of the three is written |
 | One to order A, one to order B | Two |
-| One to order A, one to order B, one to order A | Three, because only consecutive commands aimed at the same stream, or the same [DCB](/docs/layer-1/dcb-with-domain-events/) boundary, are batched and dispatch keeps their order |
+| One to order A, one to order B, one to order A | Three, because the two commands to order A are not consecutive |
 
-`DcbCommandDispatchers.invocation(...)` does not batch, because two invocations sharing a boundary can have different `TagGenerator`s and one append can only be tagged one way. Write your own override when the target is something Occurrent knows nothing about and you can write a batch together, for example inside one transaction. That makes the batch all-or-nothing for that dispatcher. It does not make dispatch exactly-once.
+`DcbCommandDispatchers.invocation(...)` does not batch. Two invocations sharing a boundary can have different `TagGenerator`s, and one append can only be tagged one way.
 
-When you decorate a dispatcher, to add logging or metrics for example, extend `ForwardingCommandDispatcher` and override only what you change. It forwards both `dispatch` and `dispatchAll` to the delegate. `dispatchAll` is a default method, so a decorator that implements the interface and overrides only `dispatch` turns the delegate's one-append `dispatchAll` back into one `dispatch` call per command. The earlier commands in a batch can then be written before a later one fails.
+### Writing your own `dispatchAll`
+
+Override `dispatchAll` when the target is not one Occurrent has a dispatcher for and you can write a batch together, for example inside one transaction. That makes the batch all-or-nothing for that dispatcher. It does not make dispatch exactly-once.
+
+### Decorating a dispatcher
+
+To add logging or metrics, extend `ForwardingCommandDispatcher` and override only what you change. It forwards both `dispatch` and `dispatchAll` to the delegate:
+
+<Tabs syncKey="lang">
+  <TabItem label="Java">
+    ```java
+    CommandDispatcher<OrderCommand> logging = new ForwardingCommandDispatcher<>(delegate) {
+        @Override
+        public void dispatch(OrderCommand command) {
+            log.info("Dispatching {}", command);
+            super.dispatch(command);
+        }
+    };
+    ```
+  </TabItem>
+
+  <TabItem label="Kotlin">
+    ```kotlin
+    val logging = object : ForwardingCommandDispatcher<OrderCommand>(delegate) {
+        override fun dispatch(command: OrderCommand) {
+            log.info("Dispatching {}", command)
+            super.dispatch(command)
+        }
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+`dispatchAll` goes straight to the delegate, so this decorator does not log commands sent as a batch. Override `dispatchAll` as well to cover them.
+
+Don't implement `CommandDispatcher` directly and override only `dispatch`. `dispatchAll` is a default method, so such a decorator turns the delegate's one-append `dispatchAll` back into one `dispatch` call per command, and the earlier commands in a batch can be written before a later one fails.

@@ -9,7 +9,7 @@ layer: "1"
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-A saga runs as many instances of one process, one per order, game or auction. Correlation is how an incoming event finds its instance. For every event the saga is handed, it derives a `String` id, and that id is the key the state store loads and saves under. Two events that produce the same id are the same running saga.
+A saga runs as many instances of one process, one per order, game or auction. Correlation is how an incoming event finds its instance. For every event the saga receives, it derives a `String` id, and that id is the key the state store loads and saves under. Two events that produce the same id are the same running saga.
 
 The id is a plain `String` so it survives being persisted and read back unchanged, and it is yours to choose, usually the domain id already on the event.
 
@@ -70,7 +70,7 @@ A saga can also select on more than its declared event types, or subscribe on so
 
 Because a filter is still derived, the hierarchy check from [Declared event types](/docs/layer-1/saga-correlation/#declared-event-types) still runs under a narrowing.
 
-`replacementFilter(Filter)` replaces the derived filter, so the saga subscribes on exactly what you set, whatever the hierarchy below the declared types looks like. Use it when a `CloudEventTypeMapper` of your own maps a whole hierarchy onto one CloudEvent type string, as [Set an explicit filter](/docs/layer-1/deriving-the-event-filter/#explicit-filters) explains:
+`replacementFilter(Filter)` replaces the derived filter, so the saga subscribes on the filter you set, whatever the hierarchy below the declared types looks like. Use it when a `CloudEventTypeMapper` of your own maps a whole hierarchy onto one CloudEvent type string, as [Set an explicit filter](/docs/layer-1/deriving-the-event-filter/#explicit-filters) explains:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -96,7 +96,7 @@ Because a filter is still derived, the hierarchy check from [Declared event type
   </TabItem>
 </Tabs>
 
-A replacement filter turns the hierarchy check off for every event type the saga declares. An array or a primitive declared type is still refused.
+A replacement filter turns the hierarchy check off for every event type the saga declares. An array or a primitive declared type still throws an `IllegalArgumentException`.
 
 The check belongs to `Saga.Builder`, `FlowSaga.Builder` and `Saga.create(...)`. A saga you implement directly has no hierarchy check, so declare the concrete types yourself. Otherwise it subscribes on a filter that can miss events its own handlers would take.
 
@@ -109,16 +109,16 @@ Neither member checks the condition you give it. Make sure it admits:
 
 Two more things apply to a `replacementFilter`:
 
-* Every CloudEvent it admits is converted to a domain event before the saga sees it. Keep it inside what your `CloudEventConverter` can convert, since an event the converter can't convert fails that delivery and is not skipped.
+* Every CloudEvent it admits is converted to a domain event before the saga receives it. Keep it inside what your `CloudEventConverter` can convert, since an event the converter can't convert fails that delivery and is not skipped.
 * A flow saga appends every correlated event it receives to the instance's retained history before it looks at which branch handles it, so a replacement wider than the flow's own types grows that history. An event of a type the flow doesn't declare does not count toward a `stepWindow` cap, which [Counted conditions and `stepWindow`](/docs/layer-1/saga-step-conditions/#counted-conditions-and-stepwindow) explains.
 
 A saga that declares no event types and sets no replacement gets a filter that matches every event. A narrowing on such a saga is the whole filter, so it has to stay inside what your `CloudEventConverter` can convert, like a `replacementFilter`.
 
-On a flow saga, either member can also change what a guard sees. A guard's `onlyIf` reads `ReceivedEvents`, so a filter that excludes an event type changes what `received.none(Rejected.class)` or `received.any(Rejected.class)` answers, and a branch can fire that would not have fired otherwise. A narrowing, or a replacement that leaves out a type the flow declares, can make `none(...)` true too early.
+On a flow saga, either member can also change what a guard reads. A guard's `onlyIf` reads `ReceivedEvents`, so a filter that excludes an event type changes what `received.none(Rejected.class)` or `received.any(Rejected.class)` returns, and a branch can fire that would not have fired otherwise. A narrowing, or a replacement that leaves out a type the flow declares, can make `none(...)` true too early.
 
 ## Event metadata
 
-`evolve`, `react`, and `onStart` can also see the delivering event's metadata, its stream id and version, the global position, and any CloudEvent extension, through overloads that also take `EventMetadata`. This is the same [`EventMetadata`](/docs/spring-boot/subscription-annotations/#event-metadata) a plain subscription already hands a subscriber. A flow step's `on(...)` branch gets the same for its triggering event:
+`evolve`, `react`, and `onStart` can also read the delivering event's metadata, its stream id and version, the global position, and any CloudEvent extension, through overloads that also take `EventMetadata`. This is the same [`EventMetadata`](/docs/spring-boot/subscription-annotations/#event-metadata) a plain subscription already passes to a subscriber. A flow step's `on(...)` branch receives the same for its triggering event:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -174,7 +174,7 @@ A saga does not persist metadata itself, only the events it applies to its own s
 
 <a id="effects-are-data" />A reaction returns a list of `SagaEffect` values and the runner performs them. The reaction itself calls nothing. There are four:
 
-* `issue(command)` hands a command to the dispatcher. It has no routing information, because the command already contains the id of its target.
+* `issue(command)` passes a command to the dispatcher. It has no routing information, because the command already contains the id of its target.
 * `startTimeout(name, Duration)` arms (or re-arms) a named timer to fire after a relative duration.
 * `startTimeoutAt(name, Instant)` arms a timer for an absolute, data-derived instant.
 * `cancelTimeout(name)` cancels a running timer, a no-op if none is running.

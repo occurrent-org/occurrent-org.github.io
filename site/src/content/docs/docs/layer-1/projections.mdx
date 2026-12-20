@@ -43,7 +43,7 @@ You build one with a type-safe handler builder, registering a fold per event typ
 
 The builder assembles the `View` and records the event types you registered handlers for, so the subscription that feeds the projection is filtered to those events. [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/) describes how those types become the filter.
 
-An event type without a handler leaves the state unchanged, but every event the filter admits is still converted to a domain event before the fold sees it. An event the converter can't convert fails the delivery and is not ignored. A subscription that keeps redelivering a failing event blocks every later event until it's fixed, so a broader stream is only safe while it stays inside what the converter can convert.
+An event type without a handler leaves the state unchanged, but every event the filter admits is still converted to a domain event before the fold runs. An event the converter can't convert fails the delivery and is not ignored. A subscription that keeps redelivering a failing event blocks every later event until it's fixed, so a broader stream is only safe while it stays inside what the converter can convert.
 
 When you need to select on more than the event type, for example a subject, a source, or a time range, set an explicit `filter(...)` on the builder.
 
@@ -107,7 +107,7 @@ A `DcbProjection` is scoped by tags, so DCB has its own pair. `DcbProjectionRunn
 
 ## Event metadata
 
-A fold and the `id` function can also see the event's metadata, its stream id and version, the global position, and any CloudEvent extension, through additional overloads. This is the same [`EventMetadata`](/docs/spring-boot/subscription-annotations/#event-metadata) a plain subscription already hands a subscriber, so a projection reads exactly what a subscriber would see. Use it to key a view instance by something other than its payload, for example the stream id:
+A fold and the `id` function can also read the event's metadata, its stream id and version, the global position, and any CloudEvent extension, through additional overloads. This is the same [`EventMetadata`](/docs/spring-boot/subscription-annotations/#event-metadata) a plain subscription already passes to a subscriber, so a projection reads the same metadata a subscriber does. Use it to key a view instance by something other than its payload, for example the stream id:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -216,7 +216,7 @@ It works only for a single-instance (singleton) projection, because a keyed proj
 
 ## Read-your-writes
 
-Register the projection on a `SynchronousSubscriptionModel` and pass the same model to the application service. The application service then updates the read model before `execute(...)` returns, so a read right after the write sees it:
+Register the projection on a `SynchronousSubscriptionModel` and pass the same model to the application service. The application service then updates the read model before `execute(...)` returns, so a read right after the write returns it:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -300,7 +300,7 @@ The DCB side is the same. `DcbProjectionRunner` and the Kotlin `dcbSubscriptions
 
 `ResumeStartPositions.replayThenResume(...)` (package `org.occurrent.subscription.api.blocking`, with the `replayThenResumeDcb(...)` counterpart returning a `DcbStartAt`) checks `checkpointStorage` for an existing checkpoint. It replays from the given position only when there isn't one yet, then resumes from the stored checkpoint on every later run.
 
-Whether `DcbProjectionRunner` catches up from history and resumes durably, or only sees live events, depends on the subscription model you give it. With a plain live DCB model it sees live events only. With a catch-up-capable model like `DcbCatchupSubscriptionModel` it catches up and resumes durably across restarts, like the stream `ProjectionRunner`.
+Whether `DcbProjectionRunner` catches up from history and resumes durably, or only receives events written after it subscribes, depends on the subscription model you give it. With a plain live DCB model it receives only those new events. With a catch-up-capable model like `DcbCatchupSubscriptionModel` it catches up and resumes durably across restarts, like the stream `ProjectionRunner`.
 
 ## Reactor
 

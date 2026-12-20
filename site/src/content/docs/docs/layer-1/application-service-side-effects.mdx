@@ -148,7 +148,7 @@ The application service module also has Kotlin extensions for building `ExecuteO
 * `options()` starts an `ExecuteOptions` chain explicitly.
 * `filter(...)` starts directly with a `StreamReadFilter` or `ExecuteFilter`.
 * `sideEffect(...)` configures a synchronous side effect that is called once per matching event.
-* `sideEffectOnList(...)` configures a side effect that gets all matching events in one `List`.
+* `sideEffectOnList(...)` configures a side effect that receives all matching events in one `List`.
 * `ExecuteFilters.type(...)`, `ExecuteFilters.includeTypes(...)` and `ExecuteFilters.excludeTypes(...)` build typed filters from domain event classes.
 
 For example:
