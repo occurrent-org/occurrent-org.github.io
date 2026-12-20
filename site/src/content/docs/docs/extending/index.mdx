@@ -12,3 +12,17 @@ The TCK has the same version number as Occurrent. A minor release can add suites
 Your fixture keeps compiling after a minor upgrade. New fixture members are `default` methods. If no sensible default exists, the default throws an exception that names the method. Members and suites are removed in major releases only.
 
 There is no switch to disable tests. To opt out of part of the contract, don't extend that suite. Anyone reading your test sources can see which suites you extend.
+
+## Which page to read
+
+| You are writing | Read |
+| :- | :- |
+| An event store | [Testing your own event store](/docs/extending/your-own-event-store/) |
+| A subscription model | [Testing your own subscription model](/docs/extending/your-own-subscription-model/) for the conformance suites, then [Your own model under catch-up and competing consumers](/docs/extending/your-model-under-catch-up-and-competing-consumers/) if it will sit under those models |
+| A model or checkpoint storage that `ReactorDurableSubscriptionModel` wraps | [Wrapping a model in ReactorDurableSubscriptionModel](/docs/extending/reactive-durable-model-contract/) |
+| A checkpoint storage | [Your own checkpoint storage](/docs/extending/your-own-checkpoint-storage/) |
+| A `DataFieldReader`, so an in-memory store or model can filter on event data | [Your own payload reader](/docs/extending/your-own-payload-reader/) |
+| Code that drives a `CatchupProjectionFeed` or `DomainEventFeed` | [Push feed contract](/docs/extending/push-feed-contract/) |
+| A broker source, sink or destination resolver | [Your own broker source or sink](/docs/extending/your-own-broker-source/) |
+| A saga state store | [Writing your own SagaStateStore](/docs/extending/your-own-saga-state-store/), and [Quarantine and your own subscription model](/docs/extending/quarantine-and-your-subscription-model/) if sagas are quarantined on your model |
+| A subscription model used with the Spring Boot starter | [Recording applied appends](/docs/extending/recording-applied-appends/) and [Retries when an annotated bean subscribes on boundedElastic](/docs/extending/handler-subscribe-retries/) |

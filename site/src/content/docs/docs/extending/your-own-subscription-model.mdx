@@ -20,7 +20,7 @@ If you write your own subscription model, you can have Occurrent check it agains
 | `IntrospectableSubscriptionsConformance` | `subscriptionIds()`, for a model that can list its subscriptions. |
 | `InProcessDeliveryConformance` | A model that calls the handler on the publishing thread, the way the synchronous and push models do. |
 
-You supply a `SubscriptionModelFixture`. Because a subscription model has no single way of being fed an event (a MongoDB model watches a change stream, an in-process one is handed the event directly), the fixture is what publishes:
+You supply a `SubscriptionModelFixture`. Because a subscription model has no single way of being fed an event (a MongoDB model watches a change stream, an in-process one receives the event directly), the fixture is what publishes:
 
 ```java
 class MySubscriptionModelTest extends SubscriptionModelConformance {
@@ -101,7 +101,7 @@ If the lock holder stops coordinating (the way a crashed instance would, without
 
 It also asserts the contract both ways Occurrent uses it:
 
-* `CompetingConsumerSubscriptionModel` registers a listener and reacts to being told it gained or lost the lock. It also calls `hasLock(subscriptionId, subscriberId)` before it hands each event to the handler.
+* `CompetingConsumerSubscriptionModel` registers a listener and reacts when the strategy reports that it gained or lost the lock. It also calls `hasLock(subscriptionId, subscriberId)` before it passes each event to the handler.
 * `SagaRunner` registers a consumer, adds no listener, and calls `hasLock` on every poll.
 
 Support both: report lock changes to listeners, and answer `hasLock` correctly when it is called directly. A strategy that does only one fails the tests for the other.
@@ -116,7 +116,7 @@ A blocking bridge can't test these three things, so `ReactiveSubscriptionModelCo
 * An action whose `Mono` errors fails through the model's own error path. It doesn't reach an unrelated thread or terminate the model.
 * `Subscription#waitUntilStarted()` can be called more than once, and still works after an earlier, abandoned wait was disposed of.
 
-To wire your own reactive model into both suites, supply a blocking fixture that wraps it in the bridge, and a reactive-only fixture that hands it over directly:
+To wire your own reactive model into both suites, supply a blocking fixture that wraps it in the bridge, and a reactive-only fixture that passes it in directly:
 
 ```java
 class MySubscriptionModelFixture implements SubscriptionModelFixture {
@@ -163,7 +163,7 @@ class MyReactiveSubscriptionModelFixture implements ReactiveSubscriptionModelFix
 
     @Override
     public void publish(List<CloudEvent> events) {
-        // the same feed as above, handed to the model directly rather than through the blocking bridge
+        // the same feed as above, passed to the model directly, not through the blocking bridge
     }
 }
 
@@ -182,6 +182,6 @@ A single dependency covers both suites, since `occurrent-tck-subscription-reacto
 
 <Dependency artifact="occurrent-tck-subscription-reactor" scope="test" />
 
-`ReactiveSubscriptionModelFixture.deliveryTimeout()` is the budget one delivery wait gets, like the blocking fixture's. It defaults to twenty seconds, where the blocking fixture defaults to ten, because the bridge adds latency. Override it on your fixture when your infrastructure needs more.
+`ReactiveSubscriptionModelFixture.deliveryTimeout()` is the budget for one delivery wait, like the blocking fixture's. It defaults to twenty seconds, where the blocking fixture defaults to ten, because the bridge adds latency. Override it on your fixture when your infrastructure needs more.
 
 The reactor `IntrospectableSubscriptions`, in `occurrent-subscription-api-reactor`, gives the reactive stack the same `subscriptionIds()` the [blocking stack has](/docs/layer-0/blocking-subscriptions/), every id a model holds, running or paused. `ReactorMongoSubscriptionModel`, `ReactorDurableSubscriptionModel`, `CatchupThenPushSubscriptionModel` and the reactive push and synchronous models all implement it.

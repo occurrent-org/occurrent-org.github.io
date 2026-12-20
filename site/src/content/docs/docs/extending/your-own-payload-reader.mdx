@@ -2,7 +2,7 @@
 title: "Your own payload reader"
 description: "Implement DataFieldReader so an in-memory store or subscription model can filter on the event data."
 sidebar:
-  order: 7
+  order: 6
 ---
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
@@ -55,7 +55,7 @@ A reader's answers have to match what MongoDB would say:
 
 * The path is a dotted path without the leading `data.`, the same one MongoDB resolves. `Filter.data("person.city", ..)` arrives as `person.city`.
 * Return the value as a plain Java value, which is a `String`, a `Number`, a `Boolean`, or a `List` when the field holds an array. Don't return it as text. A payload holding `{"amount": 42}` answers with a number, because `Filter.data("amount", eq("42"))` doesn't match on MongoDB and mustn't match here either.
-* Return the whole `List` for an array. The matcher asks whether any element satisfies the condition, the way MongoDB does, and it needs the elements to do that.
+* Return the whole `List` for an array. The matcher checks whether any element satisfies the condition, as MongoDB does, so it needs the elements.
 * Return `Optional.empty()` when the field is absent, when the path continues past a value that has no fields, or when the payload's root isn't a JSON object.
 
 `readAll(cloudEvent, paths)` resolves several `data` paths at once. Its default calls `read` for each path, so override it only if reading all paths together is measurably faster for your payloads.

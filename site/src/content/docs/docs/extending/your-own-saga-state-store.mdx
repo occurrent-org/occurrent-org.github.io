@@ -2,7 +2,7 @@
 title: "Writing your own SagaStateStore"
 description: "What a SagaStateStore of your own implements to run sagas and to support quarantine."
 sidebar:
-  order: 30
+  order: 9
 addedIn: "0.34.0"
 ---
 
@@ -12,7 +12,7 @@ A saga runs against a `SagaStateStore`. `SagaStateStore.inMemory()` and `SpringM
 
 `find(sagaId)` is enough to run sagas. `SagaInstances.of(store).findByStatus(...)` works only on a store that also implements `SagaStateStoreQueries`, and throws an `UnsupportedOperationException` on one that does not. A store of your own therefore does not have to answer an ordered query it has no use for.
 
-`findByStatus` must return instances whose `updatedAt` is strictly before the instant it gets, least recently updated first, at most `limit` of them. `limit` is a bound and not a page, because many instances can share one millisecond of `updatedAt`, and a second query that resumed "after that timestamp" would skip the rest of them. [ADR 0070](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0070-saga-instance-observation.md) has the contract.
+`findByStatus` must return instances whose `updatedAt` is strictly before the instant passed to it, least recently updated first, at most `limit` of them. `limit` is a bound and not a page, because many instances can share one millisecond of `updatedAt`, and a second query that resumed "after that timestamp" would skip the rest of them. [ADR 0070](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0070-saga-instance-observation.md) has the contract.
 
 ## Quarantine on an instance whose state no longer decodes
 

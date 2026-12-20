@@ -2,14 +2,14 @@
 title: "Your own model under catch-up and competing consumers"
 description: "What a subscription model or competing consumer strategy of your own offers to work under the catch-up and competing consumer models."
 sidebar:
-  order: 5
+  order: 3
 ---
 
 Occurrent's catch-up and competing consumer models wrap another subscription model. This page is for you if the model underneath is one you wrote.
 
 ## Under a catch-up model
 
-A catch-up model stores the live start, the position its wrapped model delivers from once the replay is done. It asks the wrapped model what to do in these cases, and a model of your own answers by implementing the interface that fits:
+A catch-up model stores the live start, the position its wrapped model delivers from once the replay is done. In these cases the catch-up model calls the wrapped model, and a model of your own takes part by implementing the interface that fits:
 
 | Case | What the wrapped model implements |
 | :- | :- |
@@ -17,7 +17,7 @@ A catch-up model stores the live start, the position its wrapped model delivers 
 | The wrapped model loses the live start as it opens its feed | `HistoryLossReportingSubscriptions`. The catch-up takes the subscription over and replays again. |
 | A node resumes a subscription at a position another node's catch-up stored | `RepositionableSubscriptions`. |
 
-A model of your own that implements both `HistoryLossReportingSubscriptions` and `RepositionableSubscriptions` gets the same handling of a lost live start as the MongoDB models. Without them it handles a lost live start as it would without the catch-up.
+A model of your own that implements both `HistoryLossReportingSubscriptions` and `RepositionableSubscriptions` is treated the same way as the MongoDB models when it loses its live start. Without them, a lost live start is handled as it would be without the catch-up.
 
 Without `RepositionableSubscriptions`, a resume that would replay throws an `IllegalStateException`. `resumeSubscription(id, startAt)` resumes at `startAt` and doesn't replay, so it works either way. The wrapped model must implement `RepositionableSubscriptions` itself or wrap a model that does.
 
@@ -47,6 +47,6 @@ These models hold no such lock:
 
 ## Your own competing consumer strategy
 
-The competing consumer model calls `hasLock(subscriptionId, subscriberId)` on your strategy for every event of a competing subscription. Answer from what the strategy keeps in memory and don't ask a database, and return `false` once the lease could have expired. A `hasLock` that throws counts as `false`.
+The competing consumer model calls `hasLock(subscriptionId, subscriberId)` on your strategy for every event of a competing subscription. Decide from what the strategy keeps in memory and don't query a database, and return `false` once the lease could have expired. A `hasLock` that throws counts as `false`.
 
 The javadoc of `CompetingConsumerStrategy.hasLock` describes the contract, including the clock assumption of the MongoDB strategies. To check your strategy against the conformance suite, see [Competing consumer strategy conformance](/docs/extending/your-own-subscription-model/#competing-consumer-strategy-conformance).

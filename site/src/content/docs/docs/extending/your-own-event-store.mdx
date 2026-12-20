@@ -15,7 +15,7 @@ Occurrent's own MongoDB and in-memory `EventStore` implementations are all check
 
 Depend on it in test scope. The suite classes are in the artifact's `src/main`, not `src/test`, so that their JUnit 5 base classes end up on your test compile path. That makes them ordinary classes in your IDE, even though you only extend them from a test.
 
-You extend one of the concrete suites, once per capability your store supports, and hand it an `EventStoreFixture` that builds a store holding no events:
+You extend one of the concrete suites, once per capability your store supports, and give it an `EventStoreFixture` that builds a store holding no events:
 
 ```java
 class MyEventStoreTest extends StreamEventStoreConformance {
@@ -53,7 +53,7 @@ That suite needs a store built with only `STREAM` and one built with only `DCB` 
 
 `StreamPositionConformance` and `DcbEventStoreConformance` therefore derive every bound they read from a position returned by an earlier write, not from a literal like `1` or `2`. Do the same in your own assertions, and compare positions to each other. Don't assert that a position equals the value you expect next.
 
-A store that hands out no global position at all is a legitimate design too. Declare it by returning a value from `eventStoreWithoutPosition()`, and extend `StreamPositionDisabledConformance` in place of `StreamPositionConformance`. It asserts the opposite contract, that `currentPosition()` and `readInPositionOrder()` both throw `UnsupportedOperationException` (with a message that contains "does not write a position"), and that a written event has no `position` extension. The suite fails if `eventStoreWithoutPosition()` is empty. It can't be skipped.
+A store that assigns no global position at all is a legitimate design too. Declare it by returning a value from `eventStoreWithoutPosition()`, and extend `StreamPositionDisabledConformance` in place of `StreamPositionConformance`. It asserts the opposite contract, that `currentPosition()` and `readInPositionOrder()` both throw `UnsupportedOperationException` (with a message that contains "does not write a position"), and that a written event has no `position` extension. The suite fails if `eventStoreWithoutPosition()` is empty. It can't be skipped.
 
 ## DCB
 

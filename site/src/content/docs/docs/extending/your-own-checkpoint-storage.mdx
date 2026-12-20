@@ -2,7 +2,7 @@
 title: "Your own checkpoint storage"
 description: "Implement CheckpointStorage and check it against the conformance suite."
 sidebar:
-  order: 6
+  order: 5
 modules: [occurrent-subscription-api-blocking, occurrent-tck-subscription-blocking]
 ---
 
@@ -44,7 +44,7 @@ If your storage can evaluate conditions, return `true` from `evaluatesWriteCondi
 
 ## The first checkpoint of a subscription
 
-`DurableSubscriptionModel` and `ManualStartSubscriptionModel` store a new subscription's first position with an `ifAbsent()` write. When that write is refused because a position is already stored, they call `resolveFirstCheckpointRace(subscriptionId, candidate)` on the storage. The reactor `CheckpointStorage` has the same method returning a `Mono`, and `ReactorDurableSubscriptionModel` calls it the same way.
+`DurableSubscriptionModel` and `ManualStartSubscriptionModel` store a new subscription's first position with an `ifAbsent()` write. When that write fails because a position is already stored, they call `resolveFirstCheckpointRace(subscriptionId, candidate)` on the storage. The reactor `CheckpointStorage` has the same method returning a `Mono`, and `ReactorDurableSubscriptionModel` calls it the same way.
 
 The default returns an empty `Optional` (an empty `Mono` on the reactor side), and the model may then refuse the registration with `StartPositionAlreadyPinnedException`. Override it only if your storage can compare the two positions and write the earlier one in one atomic step, and return the checkpoint that is stored afterwards. The MongoDB checkpoint storages do this as long as no delivery has moved the stored position. [ADR 130](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0130-a-subscriptions-first-position-race-resolves-by-order-not-by-write-order.md) and [ADR 186](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0186-a-save-from-a-later-position-is-refused-once-a-start-position-moved-it-earlier.md) describe the rule.
 
@@ -54,7 +54,7 @@ The default returns an empty `Optional` (an empty `Mono` on the reactor side), a
 
 <Dependency artifact="occurrent-tck-subscription-blocking" scope="test" />
 
-Extend it and supply a `CheckpointStorageFixture` that hands back a storage holding no checkpoints:
+Extend it and supply a `CheckpointStorageFixture` that returns a storage holding no checkpoints:
 
 ```java
 class MyCheckpointStorageTest extends CheckpointStorageConformance {
@@ -66,4 +66,4 @@ class MyCheckpointStorageTest extends CheckpointStorageConformance {
 }
 ```
 
-The fixture also says whether your storage gives back a checkpoint of the same type it was given, with `preservesCheckpointType(checkpoint)`. Both answers are allowed, and `CheckpointStorage` has no method that reports which one a storage has. A fixture that answers `true` has to get the type back, and one that answers `false` has to not get it back, so you can't answer `false` everywhere to be left alone. Either way, the storage has to return `Checkpoint.asString()` unchanged.
+The fixture also declares whether your storage gives back a checkpoint of the same type it was given, with `preservesCheckpointType(checkpoint)`. Both values are allowed, and `CheckpointStorage` has no method that reports which one a storage has. A fixture that returns `true` has to get the type back, and one that returns `false` must not. You can't return `false` everywhere to skip the check. In both cases the storage has to return `Checkpoint.asString()` unchanged.

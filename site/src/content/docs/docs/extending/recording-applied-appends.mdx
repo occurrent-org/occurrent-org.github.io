@@ -2,7 +2,7 @@
 title: "Recording applied appends on your own subscription model"
 description: "Tell the applied-append recorder when a catch-up begins and ends, on a subscription model the Spring Boot starter doesn't configure."
 sidebar:
-  order: 3
+  order: 11
 ---
 
 This page is for you if you run a [`@Projection` with `recordAppliedAppends = true`](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection) on a subscription model of your own, or maintain a projection without the starter. The [`@Projection` page](/docs/spring-boot/projection-annotation/) covers the case where the starter builds the model.
@@ -32,7 +32,7 @@ The Spring Boot starter does this poll for you. The `replay-poll` properties in 
 
 ## What the recorder does during a catch-up
 
-Between `catchupStarted` and `historyRead`, the wrapper records nothing. Its old records stay readable until the clear has run, so a wait in that window can answer `true` for an append whose read model the rebuild is discarding.
+Between `catchupStarted` and `historyRead`, the wrapper records nothing. Its old records stay readable until the clear has run, so a wait in that window can return `true` for an append whose read model the rebuild is discarding.
 
 After `historyRead`, the wrapper records again. The catch-up then delivers whatever was written while it was reading, and those events are recorded, so a write issued right after your application starts is recorded even though the projection is still catching up. This applies to `CatchupThenPushSubscriptionModel`, `CatchupProjectionFeed` and `DomainEventFeed` on both stacks.
 
@@ -44,7 +44,7 @@ The projection can only tell a replay from live delivery when the subscription m
 
 When nothing in the chain does, the model is treated as never replaying, and a model of your own that replays keeps recording during its own rebuild and never clears its old records. The starter logs a warning once, when the projection registers, for a reactive model of your own that doesn't implement it. On the blocking stack it logs nothing for a model of your own.
 
-On the reactor stack, the starter knows whether the MongoDB subscription model it configures is catching up, because the auto-configuration that builds that model hands the starter the catch-up model inside it.
+On the reactor stack, the starter can tell whether the MongoDB subscription model it configures is catching up, because the auto-configuration that builds that model passes the starter the catch-up model inside it.
 
 ## A write that overlaps a catch-up
 
