@@ -143,7 +143,7 @@ This is an in-memory, non-persistent `DeadlineScheduler`. Scheduled deadlines ar
 
 <Dependency artifact="occurrent-deadline-inmemory" />
 
-Next, create an instance of `org.occurrent.deadline.inmemory.InMemoryDeadlineScheduler` and one of `org.occurrent.deadline.inmemory.InMemoryDeadlineConsumerRegistry`. Both take the same `java.util.concurrent.BlockingDeque`, which is how the scheduler hands deadlines to the registry:
+Next, create an instance of `org.occurrent.deadline.inmemory.InMemoryDeadlineScheduler` and one of `org.occurrent.deadline.inmemory.InMemoryDeadlineConsumerRegistry`. Both take the same `java.util.concurrent.BlockingDeque`, which is how the scheduler passes deadlines to the registry:
 
 ```java
 BlockingDeque<Object> queue = new LinkedBlockingDeque<>();

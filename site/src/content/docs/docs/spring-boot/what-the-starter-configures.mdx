@@ -25,7 +25,7 @@ The [Spring Boot starter](/docs/spring-boot/starter/) wires the layer 0 and laye
 
 See [`OccurrentMongoAutoConfiguration`](https://github.com/johanhaleby/occurrent/blob/occurrent-%OCCURRENT_VERSION%/framework/spring-boot-starter-mongodb/src/main/java/org/occurrent/springboot/mongo/blocking/OccurrentMongoAutoConfiguration.java). [Subscription model capabilities](/docs/layer-0/subscription-model-capabilities/) explains what each wrapper adds.
 
-A node that takes over a lease [continues an unfinished replay](/docs/layer-0/catch-up-subscription/#resuming-a-replay-from-a-stored-checkpoint) from the last stored position.
+A node that takes a lease over [continues an unfinished replay](/docs/layer-0/catch-up-subscription/#resuming-a-replay-from-a-stored-checkpoint) from the last stored position.
 
 The reactive starter builds a durable model over a catch-up model for a store that writes a `position`.
 
@@ -35,7 +35,7 @@ Automatic restart when the oplog no longer has a subscription's history is off w
 
 ### Unrecordable start positions
 
-<a id="starting-when-no-start-position-can-be-recorded" />A durable subscription that can't record its start position is refused, see [Durable Subscriptions](/docs/layer-0/durable-subscriptions/). To start it anyway, set `occurrent.subscription.start-when-no-start-position-can-be-recorded=true`, which sets `startWhenNoStartPositionCanBeRecorded(true)` on the blocking and the reactive durable model the starter builds.
+<a id="starting-when-no-start-position-can-be-recorded" />Starting a durable subscription that can't record its start position fails, see [Durable Subscriptions](/docs/layer-0/durable-subscriptions/). To start it anyway, set `occurrent.subscription.start-when-no-start-position-can-be-recorded=true`, which sets `startWhenNoStartPositionCanBeRecorded(true)` on the blocking and the reactive durable model the starter builds.
 
 ### Catch-up subscriptions
 

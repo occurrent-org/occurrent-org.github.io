@@ -26,7 +26,7 @@ Occurrent is an [event sourcing](/docs/overview/concepts/#event-sourcing) librar
 * Events are stored in a standard format, [CloudEvents](https://cloudevents.io/), a [CNCF](https://www.cncf.io/) specification for describing event data in a common way. You decide how your domain events map to a CloudEvent, with a [converter](/docs/layer-1/cloudevent-conversion/) or by hand. Storing CloudEvents instead of your own JSON lets tools that read CloudEvents work on your events, for example:
 
   * A tool that understands CloudEvents can draw a distributed tracing graph from your events if you use the [distributed tracing cloud event extension](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/extensions/distributed-tracing.md).
-  * You can create indexes on CloudEvent fields and query one event stream, or several, directly in the database, and the answers are fast and fully consistent.
+  * You can create indexes on CloudEvent fields and query one event stream, or several, directly in the database, and the results are fast and fully consistent.
 
 * Composable: Function composition and pipes are encouraged. For example, pipe the event stream to a rehydration function (any function that converts a stream of events to current state) before calling your domain model.
 

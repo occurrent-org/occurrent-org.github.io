@@ -86,7 +86,7 @@ The `@Configuration` plus `@Bean` form still works, and is handy for grouping se
 | `subscriptionModel` / `subscriptionModelName` | Select the feed bean by type or name when `source = PUSH`. |
 | `catchup` | For a push projection only. `FROM_EVENT_STORE` (the default) replays history once before going live, `NONE` takes live events only and needs no event store. |
 
-`startAt`, `startAtGlobalPosition`, `resumeBehavior` and `startupMode` can't be combined with `mode = SYNCHRONOUS`, and startup fails when a synchronous projection sets any of them. A synchronous projection has no catch-up or checkpoint to configure, and no replay. It only sees the writes made through [this process's application service](/docs/spring-boot/projection-annotation/#synchronous-projection-behavior).
+`startAt`, `startAtGlobalPosition`, `resumeBehavior` and `startupMode` can't be combined with `mode = SYNCHRONOUS`, and startup fails when a synchronous projection sets any of them. A synchronous projection has no catch-up or checkpoint to configure, and no replay. It only receives the writes made through [this process's application service](/docs/spring-boot/projection-annotation/#synchronous-projection-behavior).
 
 With both `store` and `storeName` unset, the store is the first of these that exists:
 
@@ -245,26 +245,30 @@ These properties belong to the Spring Boot starter. Configure the store it auto-
 | Property | Default | Configures |
 | :- | :- | :- |
 | `collection` | `appliedAppends` | The MongoDB collection recorded appends live in. |
-| `retention` | `7d` | How long a record is kept before MongoDB's TTL index deletes it. A wait for a deleted record times out rather than answering wrong, so this setting only affects how much storage the records take, not whether a wait answers correctly. |
+| `retention` | `7d` | How long a record is kept before MongoDB's TTL index deletes it. A wait for a deleted record times out and never returns a wrong `true`, so this setting only changes how much storage the records take. |
 | `max-attempts` | `10` | How many times the store calls MongoDB for one read or write before it fails, at most 1000. The projection records on the thread that delivers its events, so when the store can't be reached, the delivery waits until every attempt has failed and then fails the same way as a handler that threw. A `waitUntilApplied` that runs out of attempts keeps polling instead. |
 | `wait-backoff.initial` / `.max` / `.multiplier` | `25ms` / `250ms` / `2.0` | How `waitUntilApplied` paces its polls. |
 | `replay-poll.initial` / `.max` / `.multiplier` | `200ms` / `5s` / `2.0` | How the starter paces its checks for a pending clear and a catch-up. It runs a clear that a catch-up has marked as due and retries one that failed. On a subscription model whose `listenForCatchup` returns `false`, it also checks `isCatchingUp`. |
 
 ### Meaning of a `true` answer
 
-<a id="what-a-true-answer-means-and-what-it-doesnt" />`true` means the projection has applied at least one event of that append. It is not a promise that the projection has caught up to any particular point, and it says nothing about writes other callers made.
+<a id="what-a-true-answer-means-and-what-it-doesnt" />`true` means the projection has applied at least one event of that append. It doesn't mean the projection has caught up to any particular point, and it says nothing about writes other callers made.
+
+#### Appends with several events
 
 The projection records the append after each event it applies, not after the whole append. So a wait can return `true` before every event of a multi-event append has been applied. How long the rest takes depends on what happens to the projection in the meantime:
 
 | Situation | The rest of the append |
 | :- | :- |
 | Ordinary case | Applied as soon as the same node works through it. |
-| The node crashes mid-append | Applied once another node takes over, when the crashed node's [competing consumer](/docs/layer-0/competing-consumers/) lease expires, 20 seconds by default. |
+| The node crashes mid-append | Applied once another node takes the lease, when the crashed node's [competing consumer](/docs/layer-0/competing-consumers/) lease expires, 20 seconds by default. |
 | The subscription is paused or stopped | Not applied until it starts again. |
+
+#### Replays clear the records
 
 A replay clears the records. Once a catch-up's clear has run, a wait for an append recorded before the replay times out.
 
-Whether a projection replays at all depends on its start position. With the subscription models the Spring Boot starter configures for you, the start position also decides how you rebuild a read model:
+Whether a projection replays depends on its start position. With the subscription models the Spring Boot starter configures for you, the start position also decides how you rebuild a read model:
 
 | `startAt` | Replays? | To rebuild the read model |
 | :- | :- | :- |
@@ -278,6 +282,8 @@ A push projection (`source = PUSH`) doesn't use `startAt`. Its `catchup` decides
 
 A running projection isn't told about a `clear(projectionId)` call. The wrapper remembers the append it recorded last and doesn't write it twice, so if that append is delivered again after your call, a wait for it times out.
 
+#### Startup warning for projections that never replay
+
 At startup, the Spring Boot starter logs a `WARN` naming each `recordAppliedAppends = true` projection that it can tell will never replay. It can tell for:
 
 * an explicit `NOW`
@@ -287,6 +293,8 @@ At startup, the Spring Boot starter logs a `WARN` naming each `recordAppliedAppe
 
 For a blocking subscription model of your own it logs nothing, see [Recording applied appends on your own subscription model](/docs/extending/recording-applied-appends/).
 
+#### Writes during a catch-up
+
 Events written while a catch-up runs are recorded once the history has been read. An event committed just as a catch-up begins can be applied twice on the stream and DCB catch-up models. [ADR 132](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0132-an-append-has-an-identity-and-read-your-writes-becomes-a-membership-question.md) and [ADR 137](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0137-a-live-payload-the-replay-already-delivered-still-reaches-its-source.md) describe the replay rules and that overlap.
 
 If the store is unavailable when a clear runs, the starter retries it on the `replay-poll` schedule and on the projection's next event.
@@ -295,7 +303,7 @@ If the store is unavailable when a clear runs, the starter retries it on the `re
 
 A projection with `source = Source.PUSH` is fed by a [push subscription](/docs/layer-0/push-subscription/), for example from a broker, instead of reading the event store.
 
-Set the [handover settings](/docs/layer-0/push-subscription/#replaying-the-event-store-before-going-live) `dedupCacheSize` and `maxBufferedEvents` for a push projection with these properties:
+Set the [replay-to-live settings](/docs/layer-0/push-subscription/#replaying-the-event-store-before-going-live) `dedupCacheSize` and `maxBufferedEvents` for a push projection with these properties:
 
 ```properties
 occurrent.subscription.catchup-then-live.dedup-cache-size=50000
@@ -380,4 +388,4 @@ These rules apply to a feed:
 * If you start a projection after the rest of the feed has already caught up, `catchUpAll()` doesn't replay it, because it only re-runs projections that were already live. Replay it on its own with `catchUp(String)` and the projection's id.
 * A feed takes a projection only once, and the feed is a bean, so restart the application to replace one that [failed](/docs/layer-0/push-subscription-failures/#recovering-from-a-failed-feed).
 
-For `resumeBehavior = DEFAULT`, `@Projection` and `@DcbSubscription` run the check that [Catching up, then resuming](/docs/layer-1/projections/#catching-up-then-resuming) describes for plain code: replay first, then resume. `@Projection` subscribes through the Spring catch-up composite, so it always gets the catch-up-capable path.
+For `resumeBehavior = DEFAULT`, `@Projection` and `@DcbSubscription` run the check that [Catching up, then resuming](/docs/layer-1/projections/#catching-up-then-resuming) describes for plain code: replay first, then resume. `@Projection` subscribes through the Spring catch-up composite, so it always takes the catch-up-capable path.

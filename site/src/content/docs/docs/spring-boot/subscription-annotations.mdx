@@ -361,7 +361,7 @@ A private or final handler on a bean that isn't proxied at all still runs, since
 
 ## Annotation registration
 
-<a id="when-annotations-register" />Every `@Subscription`, `@StreamSubscription`, `@DcbSubscription`, `@SynchronousSubscription`, `@Projection`, `@Snapshot` and `@Saga` registers after all singleton beans have been created and before any `ApplicationRunner` or `CommandLineRunner` runs. A subscription that only receives new events therefore sees an event written by an `ApplicationRunner`, but misses one written while the beans are still being created, from a `@PostConstruct` method for example.
+<a id="when-annotations-register" />Every `@Subscription`, `@StreamSubscription`, `@DcbSubscription`, `@SynchronousSubscription`, `@Projection`, `@Snapshot` and `@Saga` registers after all singleton beans have been created and before any `ApplicationRunner` or `CommandLineRunner` runs. A subscription that only receives new events therefore receives an event written by an `ApplicationRunner`, but misses one written while the beans are still being created, from a `@PostConstruct` method for example.
 
 A `@Lazy` bean whose declared type shows one of these annotations is built at that point too, so it registers with the others.
 
@@ -385,7 +385,7 @@ A `@Subscription`, `@StreamSubscription` or `@DcbSubscription` registered this w
 
 ### A bean built on a Reactor non-blocking thread
 
-On the reactor stack the bean can be built on a Reactor non-blocking thread, for example when a WebFlux handler asks for it:
+On the reactor stack the bean can be built on a Reactor non-blocking thread, for example when a WebFlux handler requests it:
 
 ```java
 Mono.fromCallable(() -> applicationContext.getBean(OrderNotifier.class))

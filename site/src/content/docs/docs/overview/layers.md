@@ -14,7 +14,7 @@ Occurrent is built in layers. Each layer is built from the one below it, and you
 | [2: Spring Boot](/docs/spring-boot/) | Annotations and configuration properties | The [Spring Boot starter](/docs/spring-boot/starter/), and annotations such as [`@Subscription`](/docs/spring-boot/subscription-annotations/), [`@Projection`](/docs/spring-boot/projection-annotation/) and [`@Saga`](/docs/spring-boot/saga-annotation/) |
 | [3: Your own framework](/docs/layer-3/your-own-framework/) (experimental) | Whatever your framework exposes | Built from layer 1 parts |
 
-**Layer 0** is where everything is a CloudEvent. Nothing at this layer knows about your domain events. Use it directly when you want full control over how events are represented, or when you write infrastructure such as a forwarder or an audit log that should work for any event.
+**Layer 0** is where everything is a CloudEvent. Nothing at this layer is aware of your domain events. Use it directly when you want full control over how events are represented, or when you write infrastructure such as a forwarder or an audit log that should work for any event.
 
 **Layer 1** adds a [`CloudEventConverter`](/docs/layer-1/cloudevent-conversion/), which maps your domain events to CloudEvents and back. The [`ApplicationService`](/docs/layer-1/application-service/) uses it to load a stream as domain events, call your domain function, and write the new events back. The other parts at this layer also work with domain events and use the converter underneath. Most applications should start here.
 
