@@ -9,7 +9,15 @@ addedIn: "0.33.0"
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-A `SubscriptionModel` subscribes, and has the life-cycle methods listed below. Everything else, listing subscriptions, knowing whether a replay is still running, resuming at an explicit position, wrapping another model, exposing a checkpoint, is an optional capability a concrete model may or may not add. This is a different idea from the event store's own `EventStoreCapability` (`STREAM` and `DCB`, see [Capabilities](/docs/extending/your-own-event-store/#capabilities)), which describes what an `EventStore` supports rather than what a `SubscriptionModel` does.
+A `SubscriptionModel` subscribes and has the life-cycle methods listed below. Anything else is an optional capability a concrete model may or may not add:
+
+* listing subscriptions
+* telling whether a replay is still running
+* resuming at an explicit position
+* wrapping another model
+* exposing a checkpoint
+
+This is a different thing from the event store's `EventStoreCapability` (`STREAM` and `DCB`, see [Capabilities](/docs/extending/your-own-event-store/#capabilities)), which describes what an `EventStore` supports.
 
 Most of these capabilities are mixins. Instead of casting the model to check for one, you call a small method that looks for it and returns it if it finds one. The model you hold may be several wrappers deep, so a cast can fail where `findIn` succeeds:
 
@@ -17,8 +25,8 @@ Most of these capabilities are mixins. Instead of casting the model to check for
   <TabItem label="Java">
     ```java
     // subscriptionModel might be a bare NativeMongoSubscriptionModel, or three layers of
-    // wrapper deep, CompetingConsumer(Catchup(Durable(Mongo))). Either way, this reaches
-    // whichever layer actually knows the answer.
+    // wrapper deep, CompetingConsumer(Catchup(Durable(Mongo))). In both cases this returns
+    // the outermost layer that implements IntrospectableSubscriptions.
     Set<String> ids = IntrospectableSubscriptions.findIn(subscriptionModel)
             .map(IntrospectableSubscriptions::subscriptionIds)
             .orElse(Set.of());
@@ -28,8 +36,8 @@ Most of these capabilities are mixins. Instead of casting the model to check for
   <TabItem label="Kotlin">
     ```kotlin
     // subscriptionModel might be a bare NativeMongoSubscriptionModel, or three layers of
-    // wrapper deep, CompetingConsumer(Catchup(Durable(Mongo))). Either way, this reaches
-    // whichever layer actually knows the answer.
+    // wrapper deep, CompetingConsumer(Catchup(Durable(Mongo))). In both cases this returns
+    // the outermost layer that implements IntrospectableSubscriptions.
     val ids = IntrospectableSubscriptions.findIn(subscriptionModel)
         .map { it.subscriptionIds() }
         .orElse(emptySet())
@@ -42,17 +50,15 @@ Most of these capabilities are mixins. Instead of casting the model to check for
 | Interface | Blocking | Reactor | Adds |
 | :- | :- | :- | :- |
 | `Subscribable` | yes | yes | `subscribe(...)`, the read-and-react primitive every model starts from |
-| `CancellableSubscriptions` | yes | yes | `cancelSubscription(id)` alone, split out for a register-only model that has nothing to start, stop, or pause. No shipped model uses it on its own, every one implements the fuller `SubscriptionModelLifeCycle` below instead |
+| `CancellableSubscriptions` | yes | yes | `cancelSubscription(id)`, for a register-only model that has nothing to start, stop or pause. Every shipped model implements the fuller `SubscriptionModelLifeCycle` below |
 | `SubscriptionModelLifeCycle` | yes | yes | extends `CancellableSubscriptions` with `start`, `stop`, `pauseSubscription`, `resumeSubscription`, `isRunning`, `isPaused`, and `shutdown` |
 | `SubscriptionModel` | yes | yes | `Subscribable` + `SubscriptionModelLifeCycle` together, what "a subscription model" means on either stack |
 
 ## Wrapping, and the `findIn(..)` probe
 
-A model that wraps another one (`DurableSubscriptionModel` around a Mongo model, `CatchupSubscriptionModel` around that, and so on) implements `SubscriptionModelWrapper` on the blocking stack, which exposes `getWrappedSubscriptionModel()` and a recursive variant that walks all the way down. This is blocking-only, reactor has no equivalent interface, so a reactor wrapper has no generic way to hand back what it wraps.
+A model that wraps another one (`DurableSubscriptionModel` around a Mongo model, `CatchupSubscriptionModel` around that, and so on) implements `SubscriptionModelWrapper` on the blocking stack, which exposes `getWrappedSubscriptionModel()` and a recursive variant that walks all the way down. The reactor stack has no equivalent interface, so a reactor wrapper has no generic way to hand back what it wraps. That's why the two stacks reach an optional capability differently. On the blocking stack, `IntrospectableSubscriptions`, `ReplayAwareSubscriptions`, and `RepositionableSubscriptions` each have a `findIn(subscriptionModel)` method that checks the model you hand it first, and only unwraps a `SubscriptionModelWrapper` layer by layer if that model itself doesn't implement the capability. It searches the whole wrapper chain and returns an `Optional`, which is empty when no layer implements the capability.
 
-That asymmetry is why the two stacks reach an optional capability differently. On the blocking stack, `IntrospectableSubscriptions`, `ReplayAwareSubscriptions`, and `RepositionableSubscriptions` each have a `findIn(subscriptionModel)` method that checks the model you hand it first, and only unwraps a `SubscriptionModelWrapper` layer by layer if that model itself doesn't implement the capability. It searches the whole wrapper chain and returns an `Optional`, which is empty when no layer implements the capability.
-
-The **outermost** implementer wins, not the innermost one. Hold `CompetingConsumer(Catchup(Durable(Mongo)))`, and if every layer implements `IntrospectableSubscriptions`, `findIn(..)` returns `CompetingConsumerSubscriptionModel`. It never reaches Mongo. If `CompetingConsumerSubscriptionModel` doesn't implement the capability, as with `ReplayAwareSubscriptions`, the probe unwraps one layer and uses `CatchupSubscriptionModel`, which does.
+The **outermost** implementer wins. Hold `CompetingConsumer(Catchup(Durable(Mongo)))`, and if every layer implements `IntrospectableSubscriptions`, `findIn(..)` returns `CompetingConsumerSubscriptionModel`. If `CompetingConsumerSubscriptionModel` doesn't implement the capability, as with `ReplayAwareSubscriptions`, the probe unwraps one layer and uses `CatchupSubscriptionModel`, which does.
 
 On the reactor stack, `IntrospectableSubscriptions` and `ReplayAwareSubscriptions` have no `findIn(..)` probe. Check the concrete model you hold with `instanceof`, or use `capability(type)` below, which checks the model itself. The subscription DSL wrappers don't forward either capability, so ask the subscription model itself rather than a DSL wrapper around it.
 
@@ -61,17 +67,17 @@ On the reactor stack, `IntrospectableSubscriptions` and `ReplayAwareSubscription
 | Interface | Blocking | Reactor | Adds | Reach it with |
 | :- | :- | :- | :- | :- |
 | `IntrospectableSubscriptions` | yes | yes | `subscriptionIds()`, every id the model knows, running or paused. `ReactorMongoSubscriptionModel`, `ReactorDurableSubscriptionModel`, `CatchupThenPushSubscriptionModel` and the reactive push and synchronous models implement it | `findIn(model)` (blocking) / `instanceof` (reactor) |
-| `ReplayAwareSubscriptions` | yes | yes | `isCatchingUp(id)`, true only while that subscription is still replaying history, which `isRunning(id)` can't tell you since it stays true throughout a replay. The catch-up models on both stacks implement it, including `CatchupThenPushSubscriptionModel` | `findIn(model)` (blocking) / `instanceof` (reactor) |
+| `ReplayAwareSubscriptions` | yes | yes | `isCatchingUp(id)`, true only while that subscription is replaying history. `isRunning(id)` stays true throughout a replay. The catch-up models on both stacks implement it, including `CatchupThenPushSubscriptionModel` | `findIn(model)` (blocking) / `instanceof` (reactor) |
 | `RepositionableSubscriptions` | yes | yes | `resumeSubscription(id, startAt)`, resume at an explicit position instead of wherever the model stopped | `findIn(model)` |
 | `QuietPositionReportingSubscriptions` | yes | yes | `addQuietPositionListener(..)`, tells a listener the position a subscription has read to when a read returned no event for it, which a durable model [saves as the checkpoint](/docs/layer-0/durable-subscriptions/). The MongoDB models implement it | `findIn(model)` |
-| `HistoryLossReportingSubscriptions` | yes | yes | `addHistoryLossListener(..)`, asks a listener what to do with a subscription once the oplog has dropped its position, which is how a catch-up takes the subscription over. On the blocking stack it also tells the listener the position the subscription restarts from, before the restart. `NativeMongoSubscriptionModel`, `SpringMongoSubscriptionModel` and `ReactorMongoSubscriptionModel` implement it | `findIn(model)` |
+| `HistoryLossReportingSubscriptions` | yes | yes | `addHistoryLossListener(..)`, tells a listener when the oplog has dropped a subscription's position, so a catch-up can take the subscription over. On the blocking stack it also tells the listener the position the subscription restarts from, before the restart. `NativeMongoSubscriptionModel`, `SpringMongoSubscriptionModel` and `ReactorMongoSubscriptionModel` implement it | `findIn(model)` |
 | `SubscriptionModelWrapper` | yes | no | `getWrappedSubscriptionModel()` / `...Recursively()`, the delegate a wrapper sits on, what `findIn(..)` walks through | declare or cast |
 | `CheckpointAwareSubscriptionModel` | yes | yes | `globalCheckpoint()`, on the reactor stack also `globalCheckpointAsOfNow()`, cloud events with a checkpoint you can store yourself, and `canResumeFrom(checkpoint)`, see below | declare the variable as this type, or cast, no `findIn(..)` probe, see below |
 | `Pushable` | yes | yes | `accept(cloudEvent)` / `accept(events)`. An `InMemoryEventStore` listener calls `accept(events)`, and a broker listener calls `PushSubscriptionModel.acceptOrDefer(cloudEvent)` instead, which `Pushable` doesn't declare | implemented directly by the blocking and reactive `PushSubscriptionModel`, declare or cast |
 
 `canResumeFrom(checkpoint)` returns `false` when the model no longer has the history back to that checkpoint, for example a MongoDB change-stream position older than the oldest entry in the oplog. It returns a `boolean` on blocking and a `Mono<Boolean>` on reactor, and returns `true` unless the model overrides it. A position catch-up, and the blocking time-based catch-up, call it when they resume from a stored checkpoint that holds a live start, before the resumed replay, and again once the replay is done, before it goes live.
 
-`CheckpointAwareSubscriptionModel` and `Pushable` aren't reachable through a wrapper-unwrapping probe the way the mixins reached with `findIn(model)` are. Nothing wraps a model and re-exposes checkpoint-awareness on demand. You get it because the concrete model you constructed implements it directly, so keep hold of that static type or cast to it. The models that implement `CheckpointAwareSubscriptionModel` are `NativeMongoSubscriptionModel`, `SpringMongoSubscriptionModel`, `DurableSubscriptionModel`, and their reactor equivalents.
+`CheckpointAwareSubscriptionModel` and `Pushable` have no `findIn(model)` probe. Keep the variable typed as `CheckpointAwareSubscriptionModel` (or as the concrete model), because a wrapper doesn't pass checkpoint-awareness on. The models that implement `CheckpointAwareSubscriptionModel` are `NativeMongoSubscriptionModel`, `SpringMongoSubscriptionModel`, `DurableSubscriptionModel`, and their reactor equivalents.
 
 ## Typed views
 
@@ -81,13 +87,11 @@ On the reactor stack, `IntrospectableSubscriptions` and `ReplayAwareSubscription
 | `DcbSubscriptionModel` | yes | yes, `subscribe` returns a `Flux` | `DcbCriteria`, `DcbStartAt` | `DcbSubscriptionModel.from(delegate)` |
 | `FluxSubscriptionModel` | n/a | yes | `SubscriptionFilter`, `StartAt` | the reactor stack's bare primitive, `subscribe(..)` returns a `Flux<CloudEvent>` directly rather than a tracked `Subscription` |
 
-Each of these wraps a `SubscriptionModel` and narrows what `subscribe(..)` accepts. `Subscribable`'s generic `subscribe(..)` only accepts the marker type `SubscriptionFilter`. `StreamSubscriptionModel.from(delegate)` narrows that to the concrete `Filter` type on the blocking stack, and `DcbSubscriptionModel.from(delegate)` narrows it to `DcbCriteria`/`DcbStartAt` on both stacks. Reactor has no stream-typed facade, because its bare `FluxSubscriptionModel` primitive already takes a `Filter` directly, since `Filter` implements `SubscriptionFilter`.
-
-The reactor `DcbSubscriptionModel` differs from its blocking counterpart. Its unnamed `subscribe(criteria, startAt)` returns a bare `Flux<CloudEvent>` the way `FluxSubscriptionModel` does, and only the named, life-cycle-managed `subscribe(id, criteria, startAt, action)` and `cancelSubscription(id)` require the delegate to also implement `Subscribable` and `SubscriptionModelLifeCycle`, checked only when one of those methods is actually called.
+Each of these wraps a `SubscriptionModel` and narrows what `subscribe(..)` accepts. [Typed views](/docs/extending/reactive-durable-model-contract/#typed-views) on the extending page explains how, for the case where you write the delegate.
 
 ## Checkpoint fencing
 
-`CheckpointWriteVersionSource`, blocking only, supplies the version a model writes with each checkpoint. A model asks it right before every checkpoint write. A version that comes back becomes a not-older-than write condition, and no version or no source at all becomes an unconditional write. It has no knowledge of leases or competing consumers. Wiring `CompetingConsumerCheckpointWriteVersionSource` (backed by `CompetingConsumerStrategy::fencingToken`) into `DurableSubscriptionModel` and `CatchupSubscriptionModel` connects the two, so a node that lost its lock and kept writing can't overwrite a checkpoint a faster node already advanced, see [checkpoint fencing](/docs/layer-0/checkpoint-fencing/).
+`CheckpointWriteVersionSource`, blocking only, supplies the version a model writes with each checkpoint. A model asks it right before every checkpoint write. A version that comes back is used as a not-older-than write condition. With no version, or no source, the write is unconditional. The source itself knows nothing about leases or competing consumers. Wiring `CompetingConsumerCheckpointWriteVersionSource` (backed by `CompetingConsumerStrategy::fencingToken`) into `DurableSubscriptionModel` and `CatchupSubscriptionModel` connects the two, so a node that lost its lock and kept writing can't overwrite a checkpoint a faster node already advanced, see [checkpoint fencing](/docs/layer-0/checkpoint-fencing/).
 
 ## `SubscriptionModelCapability`
 
@@ -113,21 +117,21 @@ The reactor `DcbSubscriptionModel` differs from its blocking counterpart. Its un
   </TabItem>
 </Tabs>
 
-Use `capability`/`hasCapability` when the `Class` you're checking is itself a value, chosen by a caller further up the stack rather than written into the code doing the check. Use `findIn` when the facet is fixed at the call site, since `IntrospectableSubscriptions.findIn(model)` names both the search and its target in one call.
+Use `capability`/`hasCapability` when the `Class` comes from a caller, for example as a method parameter. Use `findIn` when you know the capability at the call site.
 
 `capability(type)` runs the same search as `IntrospectableSubscriptions.findIn(model)` above, for whichever `Class` you pass it instead of one fixed facet. On the blocking stack it unwraps a `SubscriptionModelWrapper` chain until something implements `type`. On the reactor stack, which has no wrapper to unwrap, it checks the model itself.
 
-Of the reactor models Occurrent ships, only `ReactorCatchupSubscriptionModel` and `ReactorStreamCatchupSubscriptionModel` behave differently, and only for `QuietPositionReportingSubscriptions`. For that type they return the capability of the model they wrap. `hasCapability(type)` gives the same answer as a `boolean`, for a caller that only needs to know whether the capability is there.
+Of the reactor models Occurrent ships, only `ReactorCatchupSubscriptionModel` and `ReactorStreamCatchupSubscriptionModel` behave differently, and only for `QuietPositionReportingSubscriptions`. For that type they return the capability of the model they wrap. `hasCapability(type)` gives the same answer as a `boolean`.
 
 The Kotlin extensions come from the same [Subscription DSL](/docs/layer-1/subscribing-to-domain-events/) module as `streamSubscriptions`/`subscriptions`, on both stacks, as `capability<T>()` and `hasCapability<T>()`, inferring `T` from the type argument instead of taking a `Class`.
 
 ## Wrapper composition order
 
-<a id="does-composition-order-matter" />Order does not matter for interfaces you declare on your own model. `class MySubscriptionModel implements SubscriptionModel, IntrospectableSubscriptions, ReplayAwareSubscriptions` behaves identically no matter which order you list the interfaces in. Java doesn't care, and neither does anything in Occurrent that inspects the result.
+<a id="does-composition-order-matter" />The order of the interfaces you declare on your own model doesn't matter. The order of wrappers does. Each wrapper's constructor declares what its delegate has to be, and `ManualStartSubscriptionModel` has to be outermost. Wrap in this order:
 
-Order does matter when composing wrappers, and the constraint is mostly the type system. Each wrapper's constructor declares what it needs its delegate to already be. `DurableSubscriptionModel` and `CatchupSubscriptionModel` (and their reactor equivalents) both require a `CheckpointAwareSubscriptionModel` delegate, so each has to sit directly on something that already is one, the raw Mongo model, or another wrapper that also implements it (`DurableSubscriptionModel` does, which is what lets `CatchupSubscriptionModel` wrap it). `CompetingConsumerSubscriptionModel` and `ManualStartSubscriptionModel` only require a plain `SubscriptionModel`, so they compose further out, and in fact can't compose any other way: `CompetingConsumerSubscriptionModel` doesn't implement `CheckpointAwareSubscriptionModel`, so `CatchupSubscriptionModel` can't wrap it even if you wanted it to.
-
-Not every constraint is type-checked though. `ManualStartSubscriptionModel` has to be the outermost wrapper. Withholding a subscription only works if nothing beneath it has already been handed the registration. Put it anywhere but outermost, and a catch-up layer below it would replay history to a handler nobody started yet. So wrap outward from whichever layer needs the most from its delegate (checkpoint-awareness first), then whatever only needs a plain `SubscriptionModel`, and put anything that has to see every subscription before the rest of the stack does, like `ManualStartSubscriptionModel`, last.
+1. The model that is checkpoint-aware, such as the raw Mongo model. `DurableSubscriptionModel` and `CatchupSubscriptionModel` (and their reactor equivalents) require a `CheckpointAwareSubscriptionModel` delegate, so each sits directly on one. `DurableSubscriptionModel` is checkpoint-aware too, which lets `CatchupSubscriptionModel` wrap it.
+2. Wrappers that need only a plain `SubscriptionModel`, such as `CompetingConsumerSubscriptionModel`. It isn't a `CheckpointAwareSubscriptionModel`, so `CatchupSubscriptionModel` can't wrap it.
+3. `ManualStartSubscriptionModel`, outermost. Withholding a subscription only works if nothing beneath it has already been handed the registration. Anywhere else, a catch-up layer below it would replay history to a handler nobody has started.
 
 The outermost layer that implements a capability is the one `findIn(..)` returns, see [the `findIn(..)` probe](#wrapping-and-the-findin-probe).
 

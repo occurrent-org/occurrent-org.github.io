@@ -9,7 +9,9 @@ model: [reactive]
 
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-`org.occurrent.subscription.push.reactor.PushSubscriptionModel` is the reactor version of the [blocking push subscription](/docs/layer-0/push-subscription/). Use it when the writing application forwards events to a broker such as RabbitMQ or Kafka instead of a MongoDB change stream, and a reactive listener consumes them. It only registers handlers and passes events to them. It has no start position, checkpoint, catch-up or replay of its own.
+`org.occurrent.subscription.push.reactor.PushSubscriptionModel` is the reactor version of the [blocking push subscription](/docs/layer-0/push-subscription/). Use it when the writing application forwards events to a broker such as RabbitMQ or Kafka instead of a MongoDB change stream, and a reactive listener consumes them. It registers handlers and passes events to them. It has no start position, checkpoint, catch-up or replay.
+
+As on the blocking side, [a `PushSubscriptionModel` takes one projection](/docs/layer-0/push-subscription/), and registering a second one fails at startup.
 
 First include the dependency:
 
@@ -50,70 +52,45 @@ Mono<Void> onMessage(byte[] body) {
 
 `acceptOrDefer(CloudEvent)` runs the registered handler when the event matches its filter and returns a `Mono<RoutingOutcome>`. Acknowledge the message only when that `Mono` completes with `RoutingOutcome.DELIVERED` or `RoutingOutcome.FILTERED`, the two outcomes `mayAcknowledge()` is true for. `redeliverLater()` [hands the message back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) the same way as on the blocking model.
 
-[Consuming from a broker](/docs/stores/brokers/#consuming-from-a-broker) says what a listener does with each outcome. When an outcome comes back differs from the [blocking model](/docs/layer-0/push-subscription/#observing-pushed-events), so on this stack the `Mono` completes with:
+[Consuming from a broker](/docs/stores/brokers/#consuming-from-a-broker) says what a listener does with each outcome. The outcomes are the [same six as on the blocking model](/docs/layer-0/push-subscription/#feeding-from-a-broker), and the `Mono` completes with them as follows:
 
-* `DELIVERED` once the handler has applied the event, or once a `CatchupThenPushSubscriptionModel` in front finds it had already applied it. An event offered while an earlier delivery of the same event is still running waits for that delivery to finish.
-* `FILTERED` when the subscription's filter declined the event.
-* `DEFERRED` when a `CatchupThenPushSubscriptionModel` in front hasn't gone live, for example because its replay is still running.
-* `UNAVAILABLE` when nothing is registered, the model is stopped or the subscription is paused. Stopping a `CatchupThenPushSubscriptionModel` in front stops this model too, whether or not its replay had finished.
-* `REFUSED` once the subscription has failed, because a catch-up in front failed or an event its handler wrote failed.
-* `NOT_DELIVERABLE` for any other refusal decided before the handler would run, for example a full live buffer in a `CatchupThenPushSubscriptionModel` in front.
+| Outcome | The `Mono` completes with it when |
+| :- | :- |
+| `DELIVERED` | The handler has applied the event, or a `CatchupThenPushSubscriptionModel` in front finds it had already applied it. An event offered while an earlier delivery of the same event is still running waits for that delivery to finish. |
+| `FILTERED` | The subscription's filter declined the event. |
+| `DEFERRED` | A `CatchupThenPushSubscriptionModel` in front hasn't gone live, for example because its replay is still running. |
+| `UNAVAILABLE` | Nothing is registered, the model is stopped or the subscription is paused. Stopping a `CatchupThenPushSubscriptionModel` in front stops this model too, whether or not its replay had finished. |
+| `REFUSED` | The subscription has failed, because a catch-up in front failed or an event its handler wrote failed. |
+| `NOT_DELIVERABLE` | Any other refusal decided before the handler would run, for example a full live buffer in a `CatchupThenPushSubscriptionModel` in front. |
 
 A handler or filter error propagates through the `Mono`, so the caller decides whether to retry the message or route it to the failed-message queue, where the broker has one. Handle `NOT_DELIVERABLE` the same way.
 
-`accept(..)` is for the in-memory event store, which calls it as it writes events. Its `Mono` also completes normally for an event no subscription takes. There's no reactive in-memory event store, so that means a listener on the blocking `InMemoryEventStore` that calls `accept(Iterable<CloudEvent>)` and waits for the `Mono`, such as `events -> pushModel.accept(events).block()`. The `Mono` does nothing until something subscribes to it, so `new InMemoryEventStore(pushModel::accept)` compiles but delivers nothing.
+## Tests with the in-memory event store
+
+There's no reactive in-memory event store, so `accept(..)` is for a listener on the blocking `InMemoryEventStore`, which calls it as it writes events. Its `Mono` completes normally for an event no subscription takes. The `Mono` does nothing until something subscribes to it, so `new InMemoryEventStore(pushModel::accept)` compiles but delivers nothing. Subscribe to it, for example with `events -> pushModel.accept(events).block()`.
+
+A reactive `CatchupThenPushSubscriptionModel` replays through a `PositionOrderedReader`. Occurrent ships no reactive `PositionOrderedReader` over the in-memory event store, so a reactive `CatchupThenPushSubscriptionModel` in front of it has nothing to replay.
 
 The store calls that listener on the writing thread, after it has stored the events, so write from a thread that is allowed to block. On a Reactor non-blocking thread, such as a WebFlux event loop, `block()` throws, and the write call fails even though the events are already stored.
 
-A `PositionOrderedReader` reads events in global position order, and a reactive `CatchupThenPushSubscriptionModel` replays through one. Occurrent ships no reactive `PositionOrderedReader` over the in-memory event store, so a reactive `CatchupThenPushSubscriptionModel` in front of it has nothing to replay.
-
-Behind a reactive `CatchupThenPushSubscriptionModel`, a handler that writes an event its own subscription takes does not wait for that event. The model hands the subscription one event at a time, so it cannot apply the new event before the handler returns, and the write returns once the event is queued.
-
-The handler gets the events it wrote in the order it wrote them, after it has returned.
-
-For a write made during the replay, it gets them once the subscription has gone live. A replay that ends before that writes no catch-up marker, the record that the catch-up finished, so the next replay hands the handler the same history again.
-
-When the handler calls `acceptOrDefer(..)` on the model that feeds it, the model refuses the call for this subscription, whether it has gone live or not. The `Mono` completes with `NOT_DELIVERABLE` and the model never applies the event, because it could only report the event as queued behind the handler, not as applied. Write the event from the handler through `accept(..)` instead, the way the previous paragraph describes.
-
-The model recognizes the handler's call when the handler returns it as part of its own `Mono`, on whichever thread that `Mono` runs, or subscribes to it on the thread it was called on, for example by blocking on it. A call subscribed outside the handler's `Mono`, for example one the handler blocks on from a thread it switched to, isn't recognized, and completes with `DEFERRED` during a replay. Once the subscription is live, that call waits for the event to be applied, which can't happen before the handler returns, so a handler that waits for it never finishes.
-
-If applying an event the handler wrote fails, the write has already returned by then. The subscription then starts failing, and a failed catch-up makes it start failing the same way.
-
-When it starts failing, the subscription:
-
-* deletes its catch-up marker
-* refuses every later event that doesn't come from its handler
-* applies the events it has already taken in, and those its handler writes meanwhile
-* then fails for good
-
-A failed catch-up also refuses the events that other callers fed while the replay ran, and doesn't apply them.
-
-To recover, cancel the subscription and subscribe again. Once the marker is gone, its catch-up replays the history. If deleting the marker still fails after 3 retries, the subscription logs an error naming the subscription id, and you have to delete the marker from the `CheckpointStorage` by hand before subscribing again.
-
-Only an event the handler wrote itself can be lost, and only when applying it failed, because no replay reads it from the event store.
-
 Feeding `accept(..)` from the write path of a durable event store, such as MongoDB, isn't supported. The model keeps no record of which events a subscription has handled, so the subscription never sees an event when the application crashes after the write has committed but before the handler has run. Use a [durable subscription](/docs/layer-0/reactive-subscription-models/#durable-subscriptions-reactive) there, or a broker listener that calls `acceptOrDefer(CloudEvent)`.
+
+## A handler that writes to its own subscription
+
+A handler behind a reactive `CatchupThenPushSubscriptionModel` that writes an event its own subscription takes doesn't wait for that event. The write returns once the event is queued, and the handler gets its events in the order it wrote them, after it has returned. Calling `acceptOrDefer(..)` on the model that feeds it completes with `NOT_DELIVERABLE`, so write through `accept(..)` there. If applying an event the handler wrote fails, the subscription fails as it does when a catch-up fails. To recover, cancel the subscription and subscribe again. The same advice as on the blocking model holds, so prefer to [apply the effect in the projection or write the event to the event store](/docs/layer-0/push-subscription/#feeding-events-from-inside-the-projection). [Push feed contract](/docs/extending/push-feed-contract/#a-reactive-handler-that-writes-to-its-own-subscription) has the exact rules, and [Push subscription failures](/docs/layer-0/push-subscription-failures/) covers what a failed feed does.
 
 A handler that feeds another `PushSubscriptionModel` from inside its own subscription has to act on the outcome the `Mono` from `acceptOrDefer(..)` completes with, because nothing redelivers an event that the other model refuses. For example, fail with an error on anything but `DELIVERED` or `FILTERED`, so the outer handler fails instead of completing as if the event had been handled. Calling `accept(..)` there is no safer, since its `Mono` also completes normally for an event no subscription takes, and while the model is stopped or the subscription is paused.
 
-As on the blocking side, [a `PushSubscriptionModel` takes one projection](/docs/layer-0/push-subscription/), and registering a second one fails at startup.
+The reactive model also takes an optional `PushObserver`, for the same reason as the [blocking model](/docs/layer-0/push-subscription/#observing-pushed-events). The constructor arguments, the six outcomes, and what happens when the filter or the observer itself throws are the same on both stacks. Two differences matter in practice:
 
-The reactive model also takes an optional `PushObserver`, for the same reason as the [blocking model](/docs/layer-0/push-subscription/#observing-pushed-events). The constructor arguments, the six outcomes, and what happens when the filter or the observer itself throws are the same on both stacks.
+* The reactive `acceptOrDefer(CloudEvent)` returns a `Mono<RoutingOutcome>`, and the `Mono` does nothing until something subscribes to it. Subscribing to the same `Mono` twice observes the event twice, and delivers it twice if the subscription still accepts it.
+* Behind a `CatchupThenPushSubscriptionModel` whose replay is still running, the `Mono` that `accept(..)` returns completes only once the event has been applied, where the blocking `accept(..)` reports `DELIVERED` as soon as it has buffered the event. A full buffer or a failed replay fails that `Mono`, and a stopped catch-up completes it with the event dropped, as on the blocking side.
 
-These behaviours differ from the blocking model:
+The observer runs on the thread that subscribed to the returned `Mono` for `UNAVAILABLE`, `FILTERED` and a filter that threw. For the other outcomes it runs on whichever thread finished the event. A handler that fails with a checked exception is reported `DELIVERED`, like any other exception, and only an `Error` other than `AssertionError` from the handler skips the observer. An `InterruptedException` from the observer sets the interrupt flag on the thread it ran on, which a pooled Reactor worker clears before its next task.
 
-* The reactive `acceptOrDefer(CloudEvent)` returns a `Mono<RoutingOutcome>` rather than the `RoutingOutcome` itself, so a broker listener acknowledges the message only when that `Mono` completes with `DELIVERED` or `FILTERED`.
-* Behind a `CatchupThenPushSubscriptionModel` whose replay is still running, the `Mono` that `accept(..)` returns completes only once the event has been applied, where the blocking `accept(..)` reports `DELIVERED` and returns as soon as it has buffered the event. A full buffer or a failed replay fails that `Mono`, and a stopped catch-up completes it with the event dropped, as on the blocking side.
-* A handler that fails with a checked exception is reported `DELIVERED`, like any other exception. Only an `Error` other than `AssertionError` from the handler skips the observer.
-* The observer doesn't always run on the thread that called `accept(..)`. `UNAVAILABLE`, `FILTERED` and a filter that threw are reported on the thread that subscribed to the returned `Mono`. The other outcomes are reported once your handler, or the `CatchupThenPushSubscriptionModel` in front of it, has finished with the event, on whichever thread that happened.
-* An `InterruptedException` from the observer sets the interrupt flag on the thread the observer ran on. A pooled Reactor worker clears that flag before its next task, so the caller may never see it.
-* The `Mono` that `accept(CloudEvent)` returns does nothing until something subscribes to it. Subscribing to the same `Mono` twice observes the event twice, and delivers it twice if the subscription still accepts it.
+The reactive `CatchupThenPushSubscriptionModel` automates the catch-up. Wrap it around the reactive `PushSubscriptionModel` with the reactive event store as the replay source, and register it through `ReactiveProjectionRunner`. The options, the handover and the handler-concurrency contract are the same as in [Replaying the event store before going live](/docs/layer-0/push-subscription/#replaying-the-event-store-before-going-live).
 
-The same limits apply as on the blocking side, see [Replaying the event store before going live](/docs/layer-0/push-subscription/#replaying-the-event-store-before-going-live). The reactive `CatchupThenPushSubscriptionModel` automates the catch-up. Wrap it around the reactive `PushSubscriptionModel` with the reactive event store as the replay source, and register it through `ReactiveProjectionRunner`.
-
-The tunables, the handover and the handler-concurrency contract are the same as on the blocking model.
-
-A running reactor replay can be stopped with `stopCatchUp()`, so shutting down does not wait for the whole history to be applied. Stopping the model itself also interrupts a running catch-up replay, the same as on the blocking stack.
+A running reactor replay can be stopped with `stopCatchUp()`, so shutting down doesn't wait for the whole history to be applied. Stopping the model itself also interrupts a running catch-up replay, as on the blocking stack.
 
 :::tip[Using Spring Boot?]
 The `startupMode` attribute of `@Projection` decides how the replay starts. `BACKGROUND` starts the application while the replay runs, and `DEFAULT` waits for it. A background replay's progress and any failure are recorded on `PushCatchupStatus`. A projection on a bean built after startup never waits, see [When Annotations Register](/docs/spring-boot/subscription-annotations/#annotation-registration). See also [Fed by a push source](/docs/spring-boot/projection-annotation/#fed-by-a-push-source).
@@ -121,4 +98,4 @@ The `startupMode` attribute of `@Projection` decides how the replay starts. `BAC
 
 ## Life cycle<HeadingBadge text="Added in 0.32.0" />
 
-Like its [blocking twin](/docs/layer-0/push-subscription/#life-cycle), a reactive `PushSubscriptionModel` can be stopped, started, paused per subscription, cancelled and shut down, and an event fed while it's stopped or paused never reaches the handler, the same as on the blocking model. `shutdown()` is one-way, the same as on the blocking model.
+A reactive `PushSubscriptionModel` has the [same life cycle as the blocking one](/docs/layer-0/push-subscription/#life-cycle). An event fed while it's stopped or paused never reaches the handler, and `shutdown()` is one-way.

@@ -19,7 +19,7 @@ Calling `start()` on a model that's already running is allowed. A second `start(
 subscriptionModel.start(true);
 ```
 
-`Subscription.waitUntilStarted(..)` returns `true` once the subscription has started, and keeps returning `true` after a pause or stop.
+`Subscription.waitUntilStarted(..)` returns `true` once the subscription has started. It's not a live status check, so it keeps returning `true` after you pause or stop the subscription, or after it loses a competing consumer lock. Call `isRunning(id)` and `isPaused(id)` to see what's happening right now.
 
 ```java
 Subscription subscription = subscriptionModel.subscribe("orders", e -> handleOrderEvent(e));
@@ -29,34 +29,23 @@ subscriptionModel.pauseSubscription("orders");
 subscription.waitUntilStarted(Duration.ofSeconds(10)); // still true, "orders" is paused right now
 ```
 
-The handle keeps returning `true` even after you pause the subscription, stop it, or it loses a competing consumer lock. It's not a live status check. Call `isRunning(id)` and `isPaused(id)` to see what's happening right now.
-
 A handle returns `false` for a subscription you still have to start yourself:
 
 * a registration withheld by a `ManualStartSubscriptionModel` (see [Starting subscriptions manually](#starting-subscriptions-manually))
 * one registered while a `PushSubscriptionModel`, a `SynchronousSubscriptionModel`, a `NativeMongoSubscriptionModel` or a `SpringMongoSubscriptionModel` is stopped
 * a catch-up replay that `stop()` interrupted
 
-For every model except the two MongoDB ones, `waitUntilStarted(..)` throws when the start failed and won't be retried.
+`NativeMongoSubscriptionModel` and `SpringMongoSubscriptionModel` also return `false` once the model is shut down, and when the change stream hasn't opened before the timeout. The stream may not open, for example, while MongoDB can't be reached or because the `RetryStrategy` gave up before it opened. Every other model throws from `waitUntilStarted(..)` when the start failed and won't be retried.
 
 `waitUntilStarted()` without a timeout keeps waiting for a subscription you still have to start yourself, so don't call it on the thread that is going to call `start()`.
 
-`NativeMongoSubscriptionModel` and `SpringMongoSubscriptionModel` also return `false` once the model is shut down, and when the change stream hasn't opened before the timeout. The stream may not open, for example, while MongoDB can't be reached or because the `RetryStrategy` gave up before it opened.
+On the reactor stack, `waitUntilStarted()` returns a `Mono<Void>` instead of blocking. It completes once the subscription has started and errors if the start failed, so a subscription that hasn't started yet is a `Mono` that hasn't completed. [The extending page](/docs/extending/reactive-durable-model-contract/#waituntilstarted-on-the-durable-model) covers what it does on `ReactorDurableSubscriptionModel`.
 
-On the reactor stack, `waitUntilStarted()` returns a `Mono<Void>` instead of blocking. It completes once the subscription has started and errors if the start failed, so a subscription that hasn't started yet is a `Mono` that hasn't completed.
+Cancelling and pausing a subscription differ. Cancelling _removes_ the subscription, and you can't resume it later. Pausing it is temporary, and you resume it with `resumeSubscription`.
 
-On `ReactorDurableSubscriptionModel`, the `Mono` fails with `CancellationException` when the subscription is cancelled before the durable model hands it to the model it wraps. Once that wrapped model has the subscription, the `Mono` completes or fails the same way as the wrapped model's own `waitUntilStarted()`.
+Both MongoDB subscription models continue from the position they had read to when you resume, so an event written while the subscription was paused still arrives. The same event can arrive twice, because these models resume from the last stored position, not from just after it, so the handler has to tolerate a repeated event. `stop()` on the model pauses every subscription it holds, so a `stop()` followed by a `start()` is the same situation.
 
-The durable model drives the subscription itself when the wrapped model isn't a reactor `SubscriptionModel`. Then these fail the `Mono` with `CancellationException` when they come before the subscription started:
-
-* a cancel
-* a pause or a `stop()`, unless the subscription was made while the model was stopped
-
-Note the difference between cancelling and pausing a subscription. Cancelling a subscription will _remove_ it and it's not possible to resume it again later. Pausing a subscription will temporarily pause the subscription, but it can later be resumed using the `resumeSubscription` method.
-
-Both MongoDB subscription models continue from the position they had read to when you resume, so an event written while the subscription was paused still arrives. The same event can also arrive twice, because a model that resumes from the last position it stored, rather than from just after it, hands that event over a second time. A handler has to cope with that. `stop()` on the model pauses every subscription it holds, so a `stop()` followed by a `start()` is the same situation.
-
-Many of the methods in the `SubscriptionModelLifeCycle` are good to have when you write integration tests. It's often useful to e.g. write events to the event store _without_ triggering all subscriptions listening to the events. With the life-cycle methods you can start and stop single subscriptions, to (integration) test them in isolation.
+Many of the methods in `SubscriptionModelLifeCycle` help in integration tests. You can write events to the event store without triggering the subscriptions that listen to them, and you can start and stop single subscriptions to test them in isolation.
 
 You don't have to drive this by hand in your tests though. The `occurrent-testing-junit-jupiter-blocking` extension stops every subscription model by default and lets each test opt subscriptions back in, as described in [Integration Testing](/docs/testing/integration-testing/), including [using the subscription life cycle](/docs/testing/integration-testing/#using-the-subscription-life-cycle) and [opt-in subscription startup](/docs/testing/integration-testing/#opt-in-subscription-startup).
 
@@ -64,21 +53,21 @@ You don't have to drive this by hand in your tests though. The `occurrent-testin
 
 Use `isCatchingUp` in a readiness probe when you run a catch-up model directly. A saga's timers don't fire until `isCatchingUp` returns `false`.
 
-`ReplayAwareSubscriptions` has a second method, `listenForCatchup(subscriptionId, listener)`. It tells a projection which part of a catch-up it's in. A catch-up first reads the history that was already there, and then delivers whatever was written while it was reading.
+`ReplayAwareSubscriptions` has a second method, `listenForCatchup(subscriptionId, listener)`. It tells a projection which part of a catch-up it's in. A catch-up first reads the history that was already there, and then delivers whatever was written while it was reading. Register the listener before you subscribe. If you register it after a catch-up has begun, it misses that catch-up's `catchupStarted` call.
 
-The model calls the listener's `catchupStarted` when a catch-up begins, and its `historyRead` once that catch-up has read the history that was already there. For a catch-up that's stopped before then, the model never calls `historyRead`.
+| Listener method | The model calls it when |
+| :- | :- |
+| `catchupStarted` | A catch-up begins. |
+| `historyRead` | The catch-up has read the history that was already there. It isn't called for a catch-up that's stopped before then. |
+| `alreadyDeliveredByReplay(event)` | The live feed offers a copy of an event the replay already delivered, and `CatchupThenPushSubscriptionModel` doesn't deliver the copy. |
 
-A projection that [records the appends it has applied](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection) stops recording at `catchupStarted` and starts again at `historyRead`, so it still records the events written while the catch-up was reading.
-
-When the live feed offers a copy of an event its replay already delivered, `CatchupThenPushSubscriptionModel` doesn't deliver the copy and calls the listener's `alreadyDeliveredByReplay(event)` instead. A projection that records its appends then records the append of that event, as long as the replay applied it.
-
-Register the listener before you subscribe. If you register it after a catch-up has begun, it misses that catch-up's `catchupStarted` call.
+A projection that [records the appends it has applied](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection) stops recording at `catchupStarted` and starts again at `historyRead`, so it still records the events written while the catch-up was reading. At `alreadyDeliveredByReplay(event)` it records the append of that event, as long as the replay applied it.
 
 `listenForCatchup` returns whether the model calls the listener at all. Occurrent's own models on both stacks do. The interface's default implementation returns `false`, so implement it on a subscription model of your own that catches up.
 
 When `listenForCatchup` returns `false`, poll `isCatchingUp` instead, as the [read-your-writes section](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection) describes. A catch-up that starts and finishes between two polls goes unnoticed.
 
-When a subscription model refuses a call, it throws an exception that is sealed under `SubscriptionRefusedException`. Each has a typed accessor for what it refused, the subscription id or the start position, so a catch can act on the specific refusal instead of parsing a message.
+When a subscription model refuses a call, it throws an exception that is sealed under `SubscriptionRefusedException`. Each has a typed accessor for what it refused, the subscription id or the start position, so a catch can act on the specific refusal without parsing a message.
 
 | Exception | Thrown by | When |
 | :- | :- | :- |
