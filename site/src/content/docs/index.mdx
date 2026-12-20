@@ -59,7 +59,7 @@ Write your domain as a pure function from past events to new events. The applica
 
 ## Streams and DCB
 
-<a id="stream-or-dynamic-consistency-boundary-dcb-the-same-event-store-and-domain-model" />Instead of one `handle` function, a [decider](/docs/overview/deciders/) splits the domain into `decide` (command to events) and `evolve` (event to state). `DeciderApplicationService` and `DcbDeciderApplicationService` run it against the same event store, a single store with stream and [Dynamic Consistency Boundary (DCB)](/docs/layer-0/dcb-event-store/) capabilities. The `decide` and `evolve` functions are identical in both. A DCB decider only adds the consistency boundary the command reads and the tags for the events it writes, so a rule can span more than one entity without a shared stream.
+<a id="stream-or-dynamic-consistency-boundary-dcb-the-same-event-store-and-domain-model" />Instead of one `handle` function, a [decider](/docs/overview/deciders/) splits the domain into `decide` (command to events) and `evolve` (event to state). `DeciderApplicationService` and `DcbDeciderApplicationService` run it against the same event store, which has both stream and [Dynamic Consistency Boundary (DCB)](/docs/layer-0/dcb-event-store/) capabilities. The `decide` and `evolve` functions are identical in both. A DCB decider only adds the consistency boundary the command reads and the tags for the events it writes, so a rule can span more than one entity without a shared stream.
 
 <div class="landing-compare">
 <div>
@@ -143,7 +143,7 @@ Write your domain as a pure function from past events to new events. The applica
 
 <CardGrid>
   <Card title="Unintrusive" icon="seti:java">
-    Design your domain model without _any_ dependency on Occurrent or any other library. Express it with pure functions that return events, and use Occurrent to store them.
+    Design your domain model without any dependency on Occurrent or any other library. Express it with pure functions that return events, and use Occurrent to store them.
   </Card>
   <Card title="Modular" icon="puzzle">
     Pick only the libraries you need. There's no all or nothing.

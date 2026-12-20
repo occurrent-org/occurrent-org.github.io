@@ -10,13 +10,13 @@ import Dependency from "../../../../components/Dependency.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 import HeadingBadge from "../../../../components/HeadingBadge.astro";
 
-A command is used to represent an _intent_ in an event sourced system, i.e. something that you _want_ to do. Commands can fail or be rejected, where-as events cannot. A typical example of a command would be a data structure whose name is defined as an imperative verb, for example `PlaceOrder`. The resulting event, if the command is processed successfully, could then be `OrderPlaced`.
+A command is used to represent an _intent_ in an event sourced system, i.e. something that you _want_ to do. Commands can fail or be rejected, whereas events cannot. A typical example of a command would be a data structure whose name is defined as an imperative verb, for example `PlaceOrder`. The resulting event, if the command is processed successfully, could then be `OrderPlaced`.
 
 In Occurrent you don't need explicit data structures for commands. You can use pure functions to represent commands and command handling, and combine them with function composition. See the [application service](/docs/layer-1/application-service/) for examples, and [Command philosophy](#command-philosophy) for the reasoning.
 
 ## Command philosophy
 
-Occurrent doesn't contain a built-in command bus. Instead, you're encouraged to pick any infrastructure component you need to act as the command bus to send commands to another service. Personally, I typically make a call to a REST API or make an RPC invocation instead of using a distributed command bus that routes the commands to my aggregate. There are exceptions to this, such as the need for [location transparency](https://en.wikipedia.org/wiki/Location_transparency). If you need location transparency, a command bus or an actor model can be of help. But I would argue that you may not always need the complexity by prematurely going down this route if your business requirements doesn't point you in this direction. [Deciders](/docs/overview/deciders/) are a nice alternative, that doesn't require any additional infrastructure.
+Occurrent doesn't contain a built-in command bus. Instead, you're encouraged to pick any infrastructure component you need to act as the command bus to send commands to another service. Personally, I typically make a call to a REST API or make an RPC invocation instead of using a distributed command bus that routes the commands to my aggregate. There are exceptions to this, such as the need for [location transparency](https://en.wikipedia.org/wiki/Location_transparency). If you need location transparency, a command bus or an actor model can be of help. But I would argue that you shouldn't take on that complexity before your business requirements call for it. [Deciders](/docs/overview/deciders/) are a nice alternative, that doesn't require any additional infrastructure.
 
 Inside a service, a REST API might publish a command that is picked up and routed to a function in your domain model. An [application service](/docs/layer-1/application-service/) does that routing. First, here is what a domain model often looks like in other frameworks:
 
@@ -155,7 +155,9 @@ Now that we have our `WordGuessingGame` implementation and a command we can disp
 
 I think this is not too bad from a typical Java perspective. But it has two things I would improve:
 
-1. The `WordGuessingGame` [complects](https://www.infoq.com/presentations/Simple-Made-Easy/) several things that could be modelled separately. It mixes data, state, behavior, command and event routing and event publishing in one class. It also uses framework specific annotations, classes and inheritance inside your domain model, which you want to avoid. For small examples like this it doesn't matter, but in my experience it does in a large system with complex logic.
+1. The `WordGuessingGame` [complects](https://www.infoq.com/presentations/Simple-Made-Easy/) several things that could be modelled separately. It mixes data, state, behavior, command and event routing and event publishing in one class.
+
+   It also uses framework specific annotations, classes and inheritance inside your domain model, which you want to avoid. For small examples like this it doesn't matter, but in my experience it does in a large system with complex logic.
 
    If you keep state and behavior separate, each behavior can be a function that always returns the same events for the same input (this is called referential transparency). That makes it easier to test and to compose. It also lets you treat the state as a [value](https://www.infoq.com/presentations/Value-Values/).
 2. Commands are defined as explicit data structures with framework-specific annotations, which they don't have to be. That is fine if you need to serialize the command, to send it to another location or to schedule it for the future. But I prefer not to couple my commands to infrastructure. It is a trade-off, and in Occurrent you can choose any approach. Commands and functions can be completely free of framework, library and infrastructure concerns.
@@ -193,7 +195,7 @@ How do you dispatch commands in Occurrent? As we've already mentioned there's no
 
 Each function takes events and returns events, so a test calls it directly with no event store. There are no side-effects (such as publishing events), which allows for [local reasoning](https://www.inner-product.com/posts/fp-what-and-why/). You can also compose the functions with normal function composition techniques.
 
-In this example the commands are functions. I.e. the "command" is modeled as a function, e.g. `startNewGame`. This means that the command handling logic is handled by the function as well. You don't need to switch/match over the command since you directly invoke the function itself. Again, you may prefer to actually define your commands explicitly, but in this example we'll just be using normal functions.
+In this example each command is a function, for example `startNewGame`, and the function holds the command handling logic. You don't need to switch or match over a command, because you call the function directly. Again, you may prefer to actually define your commands explicitly, but in this example we'll just be using normal functions.
 
 The functions are called by an application service. Create or copy a generic `ApplicationService` class like the one below (or use the generic [application service](/docs/layer-1/application-service/) provided by Occurrent):
 
@@ -293,8 +295,6 @@ and then use the `ApplicationService` like this:
   </TabItem>
 </Tabs>
 
-The example uses higher-order functions instead of explicit commands.
-
 ## Command composition<HeadingBadge text="Added in 0.2.0" />
 
 To make several commands one unit of work for the same stream, compose them. Either every command's events are written or none are.
@@ -335,7 +335,7 @@ As an example, consider this domain model:
   </TabItem>
 </Tabs>
 
-Imagine that for a specific API you want to allow starting a new game and making a guess in the same request. Instead of changing your domain model, you can use function composition! If you statically import `composeCommands` from `org.occurrent.application.composition.command.ListCommandComposition` you can do like this:
+Imagine that for a specific API you want to allow starting a new game and making a guess in the same request. You can use function composition instead of changing your domain model. If you statically import `composeCommands` from `org.occurrent.application.composition.command.ListCommandComposition` you can do like this:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">

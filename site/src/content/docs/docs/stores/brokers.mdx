@@ -39,13 +39,9 @@ your projection or saga
 
 A sink publishes events to the broker, and a source consumes messages from it and hands them to your projection or saga. A round trip uses one of each.
 
-Only the source touches the broker's topology. `CloudEventForwarder` and the sinks declare nothing at all, while a RabbitMQ source declares the queue it consumes from and binds that queue to the destinations it derived. A Kafka source creates no topic and only subscribes.
+A RabbitMQ source declares the queue it consumes from and the bindings to it, a Kafka source creates no topic, and `declareTopology(false)` turns that off for a deployment where a platform team owns the topology. A broker only has the messages it still retains, so a replay always reads the event store, through [`CatchupThenPushSubscriptionModel`](/docs/layer-0/push-subscription/) or [`CatchupProjectionFeed`](/docs/layer-0/push-subscription/#feeding-domain-events-instead-of-cloudevents). The details are in [Your own broker source or sink](/docs/extending/your-own-broker-source/#topology-and-replay).
 
-`declareTopology(false)` on a RabbitMQ source turns the queue and binding declarations off, for a deployment where a platform team owns the whole topology.
-
-A replay always reads the event store, through [`CatchupThenPushSubscriptionModel`](/docs/layer-0/push-subscription/) or [`CatchupProjectionFeed`](/docs/layer-0/push-subscription/#feeding-domain-events-instead-of-cloudevents). A broker only has the messages it still retains, not the event store's history, and it can't find an event by its Occurrent position, so it can't start from a position you choose or replay.
-
-Three modules cover the forwarding, one shared API and one per broker. Add the shared API first. RabbitMQ's and Kafka's own dependencies come with their own subsections below.
+Add the shared API first. RabbitMQ's and Kafka's own dependencies come with their own subsections below.
 
 Each broker also has a Spring Boot starter, `occurrent-broker-rabbitmq-spring-boot-starter` and `occurrent-broker-kafka-spring-boot-starter`, which you turn on with `@EnableOccurrentRabbitMqBroker` or `@EnableOccurrentKafkaBroker`. The subsections below use the plain libraries, and [With Spring Boot](/docs/spring-boot/brokers/) shows the starters.
 
@@ -55,20 +51,14 @@ Each broker also has a Spring Boot starter, `occurrent-broker-rabbitmq-spring-bo
 
 <a id="which-level-to-use" />You can forward at two levels, and they differ in what is sent to the broker.
 
-At the CloudEvent level the stored `CloudEvent` goes to the broker exactly as it was read. [`CloudEventForwarder`](/docs/stores/brokers/#forwarding-events-to-a-broker) publishes it and a [`PushSubscriptionModel`](/docs/layer-0/push-subscription/) consumes it.
+| Level | What is sent | Use it when |
+| :- | :- | :- |
+| CloudEvent | The stored `CloudEvent`, as it was read. [`CloudEventForwarder`](/docs/stores/brokers/#forwarding-events-to-a-broker) publishes it and a [`PushSubscriptionModel`](/docs/layer-0/push-subscription/) consumes it. | Almost always. It keeps the id, the `source` attribute, the subject and the time the store recorded. |
+| Domain | Your domain event. `DomainEventForwarder` decodes each event with your `CloudEventConverter` and hands it to a `DomainEventSink<E>` you wrote, which publishes it in whatever format that sink uses. | The publisher has to send your own format to the broker. |
 
-At the domain level `DomainEventForwarder` decodes each event with your `CloudEventConverter` first and hands the domain event to a `DomainEventSink<E>` you wrote, which publishes it in whatever format that sink uses.
+Both the CloudEvent-level and the domain-level source read what the CloudEvent level publishes, so your projection can still receive domain events.
 
-Use the CloudEvent level unless you have a reason not to. It converts nothing, so it keeps the id, the `source` attribute, the subject and the time the store recorded. Both the CloudEvent-level and the domain-level source read what it publishes, so your projection can still receive domain events.
-
-Use the domain level when the publisher has to send your own format to the broker.
-
-Either way, the Occurrent extensions travel as message headers, `streamid`, `streamversion`, `position`, `appendid` and `dcbtags` where the event has them. [`EventMetadata`](/docs/layer-1/projections/#event-metadata) on the consuming side is rebuilt from those headers.
-
-A sink that puts them in the body instead gives the consumer an empty `EventMetadata`. A projection that reads the missing values then behaves like this:
-
-- `getStreamId()` and `getStreamVersion()` throw, so that delivery fails like any other failing handler and the source's `DeliveryFailurePolicy` decides what happens to the message.
-- `getPosition()` and `getAppendId()` return `null`.
+The Occurrent extensions `streamid`, `streamversion`, `position`, `appendid` and `dcbtags` travel as message headers where the event has them, and [`EventMetadata`](/docs/layer-1/projections/#event-metadata) on the consuming side is rebuilt from those headers. A domain-level sink of your own has to write them there, as [Your own broker source or sink](/docs/extending/your-own-broker-source/#sinks) explains.
 
 ## Forwarding events to a broker
 
@@ -85,17 +75,13 @@ Publication is at-least-once. `DurableSubscriptionModel` saves its checkpoint on
 
 `forward(id)` and `forward(id, filter)` read the checkpoint on every start, restart included. The two overloads that take a `StartAt` start where you tell them instead of resuming from the checkpoint.
 
-The guarantee only applies when `publish` returns after the broker has confirmed the message. A sink that hands the event to a thread pool and returns straight away lets the checkpoint move past an event nobody delivered.
-
-Do not pair `DomainEventForwarder` with `RabbitMqDomainEventSink` or `KafkaDomainEventSink`, the two shipped domain sinks described under [RabbitMQ](/docs/stores/rabbitmq-and-kafka/) and [Kafka](/docs/stores/rabbitmq-and-kafka/#kafka). Those sinks convert a domain event straight to a `CloudEvent` and delegate to a `CloudEventSink`.
-
-That pairing decodes every stored `CloudEvent` into a domain event and then encodes it straight back. The `CloudEvent` it builds keeps the id, source, subject and time the store recorded only if your `CloudEventConverter` happens to produce the same ones.
-
-Forward stored events with `CloudEventForwarder` and a `CloudEventSink` instead, which converts nothing. Use `DomainEventForwarder` only with a `DomainEventSink<E>` you implement yourself.
+:::caution
+Forward stored events with `CloudEventForwarder` and a `CloudEventSink`. Use `DomainEventForwarder` only with a `DomainEventSink<E>` you implement yourself, and not with `RabbitMqDomainEventSink` or `KafkaDomainEventSink`. Those two convert a domain event to a `CloudEvent` again, and the result keeps the stored id, source, subject and time only if your `CloudEventConverter` produces the same ones.
+:::
 
 ## Bringing your own publisher
 
-If you already have a publisher wrapper, one that picks an exchange and routing key or a topic from your own domain events, keep it. Implement `CloudEventSink` or `DomainEventSink<E>`, hand it to `CloudEventForwarder` or `DomainEventForwarder<E>` from `occurrent-broker-api-blocking`, and skip `occurrent-broker-rabbitmq-blocking` and `occurrent-broker-kafka-blocking` entirely:
+If you already have a publisher wrapper, one that picks an exchange and routing key or a topic from your own domain events, keep it. Implement `CloudEventSink` or `DomainEventSink<E>`, hand it to `CloudEventForwarder` or `DomainEventForwarder<E>` from `occurrent-broker-api-blocking`, and skip `occurrent-broker-rabbitmq-blocking` and `occurrent-broker-kafka-blocking`:
 
 ```java
 public interface CloudEventSink {
@@ -104,31 +90,11 @@ public interface CloudEventSink {
 }
 ```
 
-Your `CloudEventSink` picks the destination itself while it publishes. It needs no `DestinationResolver`, the interface the shipped sinks use for that, described under [Destinations and bindings](/docs/stores/brokers/#destinations-and-bindings).
-
-A `DomainEventSink<E>` has two methods to implement, `publish(E)` and `publish(EventMetadata, E)`. `DomainEventForwarder` calls the second with the `EventMetadata` of the stored event, so write that metadata onto the message there if your consumers read the stream id, version or position.
-
-Nothing else in this section changes when you do this. The forwarder, the checkpoint, and the at-least-once guarantee described under [Delivery guarantees](/docs/stores/rabbitmq-and-kafka/#delivery-guarantees) all work the same regardless of whose `CloudEventSink` is on the other end.
+Your `CloudEventSink` picks the destination itself while it publishes, so it needs no `DestinationResolver`. `publish` has to return only after the broker has confirmed the message, or the at-least-once guarantee above doesn't hold. A `DomainEventSink<E>` has two methods, `publish(E)` and `publish(EventMetadata, E)`, and the second one is where the stream id, version and position go. [Your own broker source or sink](/docs/extending/your-own-broker-source/#sinks) has the details.
 
 ## Destinations and bindings
 
-`EventDestination` describes where an event goes, and each broker implements it as its own record, `RabbitMqDestination` or `KafkaDestination`. A `DestinationResolver<D extends EventDestination>` works out the destination a publisher sends an event to, and the destinations a consumer has to bind to for the events it wants:
-
-```java
-D destinationFor(CloudEvent cloudEvent);
-Optional<Set<D>> destinationsFor(Filter filter);
-default Optional<Set<D>> destinationsFor(SubscriptionFilter subscriptionFilter);
-D catchAllDestination();
-```
-
-| Method | Side | You implement it | What it returns |
-| :- | :- | :- | :- |
-| `destinationFor(cloudEvent)` | Publish | Yes | The destination a sink publishes the event to, with every part filled in. A sink calls it for every event. |
-| `destinationsFor(filter)` | Consume | Yes | The destinations a consumer binds to so that it receives the events a `Filter` describes. An empty `Optional` means the resolver could not narrow the filter, not that no destination matches, and the caller then binds `catchAllDestination()`. |
-| `destinationsFor(subscriptionFilter)` | Consume | No, it is a default method | The result of the method above for the `Filter` inside an `AgnosticSubscriptionFilter` or a `StreamSubscriptionFilter`. An empty `Optional` for every other `SubscriptionFilter`, such as a `DcbSubscriptionFilter`, which holds DCB criteria rather than a `Filter`, and any `SubscriptionFilter` of your own. |
-| `catchAllDestination()` | Consume | Yes | The destination that receives every event the resolver could route, so a consumer bound to it never misses one. |
-
-`RabbitMqTopicExchangeDestinationResolver` and `KafkaTopicPerTypeDestinationResolver` derive both from the CloudEvent type through your `CloudEventTypeMapper`, the same mapping your application already uses to convert between a stored event and its domain class. The publisher and the consumer then read the same mapping, instead of two hand-written strings that nothing checks against each other.
+`EventDestination` describes where an event goes, and each broker implements it as its own record, `RabbitMqDestination` or `KafkaDestination`. A `DestinationResolver<D extends EventDestination>` works out where a publisher sends an event and which destinations a consumer binds to for the events it wants. `RabbitMqTopicExchangeDestinationResolver` and `KafkaTopicPerTypeDestinationResolver` derive both from the CloudEvent type through your `CloudEventTypeMapper`, the same mapping your application already uses to convert between a stored event and its domain class, so both sides use the same names. To write a resolver yourself, see [Your own broker source or sink](/docs/extending/your-own-broker-source/#destination-resolvers).
 
 On RabbitMQ that is one topic exchange, with the routing key derived from the type and the queue bound to the routing keys the consumer asked for:
 
@@ -169,19 +135,9 @@ KafkaDomainEventSource<OrderEvent> source =
 
 An `OrderShipped` publishes to `orders.OrderShipped`, and the consumer subscribes to that one topic. Remove the `bindingFilter(...)` line and it subscribes to `catchAllDestination()` instead, which for this resolver is a pattern matching every topic under the `orders.` prefix.
 
-Pass `bindings(Set)` to a source builder when a resolver can't express the bindings you want. The source then binds the queue to exactly those destinations, or on Kafka subscribes to exactly those topics, instead of deriving them from a resolver.
+Pass `bindings(Set)` to a source builder when a resolver can't express the bindings you want. The source then binds the queue to exactly those destinations, or on Kafka subscribes to exactly those topics. An empty set fails `build()` with an `IllegalStateException` on Kafka, and on RabbitMQ unless `declareTopology(false)` is set.
 
-An empty set fails `build()` with an `IllegalStateException` on Kafka, and on RabbitMQ unless `declareTopology(false)` is set, which declares no bindings at all. A source bound to nothing would receive no events while still looking healthy.
-
-A binding only changes which messages the broker delivers. It never changes what your handler receives. A routing key or a topic name can only express an event type, so the broker can't see a stream id, a data field or a time range. `SubscriptionFilterMatcher` still decides what your handler sees once the message arrives.
-
-A binding you derive this way has to stay at least as inclusive as the subscription's own filter. A narrower one stops an event from reaching a matcher that would have accepted it, and your projection or saga never receives that event.
-
-At the CloudEvent level the source has no way to read the filter your subscription was registered with, since `PushSubscriptionModel` exposes neither it nor its matcher. Pass the same filter to the source's `bindingFilter(...)` yourself if you want the narrowing.
-
-At the domain level `DomainEventFeed` checks each event against the filter its projection registered with, in `acceptOrDeferCloudEvent(..)`. Its `acceptAndWait(metadata, event)` and `acceptOrDefer(metadata, event)` deliver every event they're given without that check.
-
-The domain source filters nothing itself. It hands every message to `acceptOrDeferCloudEvent(..)`, so the feed checks each one however coarse the binding is.
+A binding has to be at least as wide as the subscription's filter, because the broker filters first and your handler never sees what the binding excludes. A binding can only express event types, so the filter you registered with the subscription still decides what your handler receives. At the CloudEvent level the source can't read that filter, so pass the same one to `bindingFilter(...)` if you want the narrowing. [Your own broker source or sink](/docs/extending/your-own-broker-source/#bindings-and-the-subscription-filter) covers the rest, including what a domain source does.
 
 ## Consuming from a broker
 
@@ -194,37 +150,15 @@ RabbitMqDomainEventSource<OrderEvent> source =
                 .build();
 ```
 
-Building a source starts its background work right away. A RabbitMQ source starts a poll that consumes from the queue only while the subscription is running, and a Kafka source starts its poll loop and pauses fetching while the subscription isn't running. Either way, keep the reference and close it when the application shuts down.
+Building a source starts consuming, so keep the reference and close it when the application shuts down. A domain source stops consuming, without applying its `DeliveryFailurePolicy`, when the filter its projection registered with is unreadable ([`UnreadableLiveFilterException`](/docs/layer-0/push-subscription/#feeding-domain-events-instead-of-cloudevents)). It leaves that message unacknowledged, so the broker still has it once you fix the filter.
 
-`RabbitMqCloudEventSource` and `KafkaCloudEventSource` hand the rebuilt `CloudEvent` straight to a `PushSubscriptionModel`, so a subscription registered there receives the same `CloudEvent` it would have received from a change stream.
-
-`RabbitMqDomainEventSource<E>` and `KafkaDomainEventSource<E>` hand it to a `DomainEventFeed<E>` instead, which decodes it with your `CloudEventConverter<E>` and delivers a domain event. A projection registered there receives an `OrderPlaced` rather than a `CloudEvent`.
-
-Pick the source that matches the consumer you already have. Both sources read the same message, so a `CloudEventForwarder` publishing through a `CloudEventSink` feeds either one. The [runnable example](/docs/stores/rabbitmq-and-kafka/#runnable-example) consumes it both ways.
-
-A domain source stops for good when `acceptOrDeferCloudEvent(..)` throws [`UnreadableLiveFilterException`](/docs/layer-0/push-subscription/#feeding-domain-events-instead-of-cloudevents), without applying its `DeliveryFailurePolicy`. It never acknowledges that message, and on Kafka never commits its offset, so the broker still has it once you fix the filter the projection registered with.
-
-A source acts on the `RoutingOutcome` that `acceptOrDefer(..)` returns for each message. `outcome.mayAcknowledge()` is true for `DELIVERED` and `FILTERED` and false for the other four. `outcome.disposition()` sorts the six outcomes into four dispositions, so a source you write yourself switches on four values rather than six:
-
-| Disposition | Outcomes | What to do with the message |
+| Source | Hands the rebuilt `CloudEvent` to | A subscription there receives |
 | :- | :- | :- |
-| `ACKNOWLEDGE` | `DELIVERED`, `FILTERED` | Acknowledge it. |
-| `HOLD` | `DEFERRED`, `UNAVAILABLE` | Don't acknowledge it, and [hand it back to the broker](/docs/stores/brokers/#handing-a-message-back-to-the-broker) so it's delivered again. Don't run it through your own retry or parking policy, because nothing about the message is broken. |
-| `FAIL` | `NOT_DELIVERABLE` | Your own failure policy decides what happens to it. |
-| `STOP` | `REFUSED` | Stop consuming rather than redelivering it, because offering it again gets the same answer. |
+| `RabbitMqCloudEventSource`, `KafkaCloudEventSource` | a `PushSubscriptionModel` | the same `CloudEvent` it would have received from a change stream |
+| `RabbitMqDomainEventSource<E>`, `KafkaDomainEventSource<E>` | a `DomainEventFeed<E>`, which decodes it with your `CloudEventConverter<E>` | a domain event such as `OrderPlaced` |
 
-[Observing pushed events](/docs/layer-0/push-subscription/#observing-pushed-events) says when each outcome is returned.
+Pick the source that matches the consumer you already have. Both read the same message, so a `CloudEventForwarder` publishing through a `CloudEventSink` feeds either one. The [runnable example](/docs/stores/rabbitmq-and-kafka/#runnable-example) consumes it both ways.
 
-A running replay finishes by itself, so redelivering a message held for it eventually delivers it. A stopped model, a paused subscription and a stopped catch-up all wait for someone to start them again. Until then, redelivering a held message does not deliver it.
+Both brokers ship both sources as plain classes you construct yourself, without Spring Boot. [RabbitMQ](/docs/stores/rabbitmq-and-kafka/) and [Kafka](/docs/stores/rabbitmq-and-kafka/#kafka) show the wiring and the configuration each one requires.
 
-Both brokers ship both sources as plain classes you construct yourself, without Spring Boot. [RabbitMQ](/docs/stores/rabbitmq-and-kafka/) and [Kafka](/docs/stores/rabbitmq-and-kafka/#kafka) show the wiring, the configuration each one requires, and how each one acknowledges a message.
-
-### Handing a message back to the broker
-
-A message that came back `HOLD`, or that failed and should be tried again, hasn't been applied. It has to reach your listener again, and nothing may acknowledge it, or commit past it, until it's applied.
-
-On RabbitMQ, call `basicNack` or `basicReject` with requeue. Leaving the message unacknowledged isn't enough. RabbitMQ doesn't deliver it again while the channel stays open, and it counts against the channel's prefetch, the number of unacknowledged messages RabbitMQ sends a consumer before it stops sending more.
-
-On Kafka, a committed offset is where the consumer group resumes in that partition, so committing a later record also commits past this record. Turn auto-commit off with `enable.auto.commit=false`. Before you process or commit any later record in that partition, seek the consumer back to this record and poll again from there.
-
-Occurrent's four sources already do this. `RabbitMqCloudEventSource` and `RabbitMqDomainEventSource` requeue with `basicNack`. `KafkaCloudEventSource` and `KafkaDomainEventSource` refuse to start with auto-commit on, seek back, and leave the rest of that partition's records for a later poll. [RabbitMQ](/docs/stores/rabbitmq-and-kafka/) and [Kafka](/docs/stores/rabbitmq-and-kafka/#kafka) have the details.
+<a id="handing-a-message-back-to-the-broker" />A source you write yourself acts on the `RoutingOutcome` that `acceptOrDefer(..)` returns for each message: acknowledge it, hold it and hand it back to the broker, fail it, or stop. [What a source does with a routing outcome](/docs/extending/your-own-broker-source/#what-a-source-does-with-a-routing-outcome) has the table and the RabbitMQ and Kafka steps for handing a message back. The four shipped sources already do all of it.

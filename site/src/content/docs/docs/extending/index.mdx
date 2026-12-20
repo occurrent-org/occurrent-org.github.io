@@ -5,7 +5,7 @@ sidebar:
   order: 0
 ---
 
-This chapter is for you if you write your own event store or subscription model. Occurrent ships the same conformance test suites (the TCK, published as `occurrent-tck-*` artifacts) that its own implementations run against, so you can verify that yours honors the same contract.
+This chapter is for you if you write a part of Occurrent yourself, such as an event store, a subscription model, a checkpoint storage, a saga state store, or a broker source or sink. Occurrent ships the same conformance test suites (the TCK, published as `occurrent-tck-*` artifacts) that its own implementations run against, so you can check that yours keeps the same contract.
 
 The TCK has the same version number as Occurrent. A minor release can add suites or stricter assertions, so an upgrade can fail tests that passed before. Fix the implementation, or stay on your current Occurrent version. Keep the TCK on the same version as Occurrent, because each TCK artifact is compiled against that version's API.
 
