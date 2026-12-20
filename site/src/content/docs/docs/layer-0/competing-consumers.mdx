@@ -62,7 +62,7 @@ The example below wraps a [DurableSubscriptionModel](/docs/layer-0/durable-subsc
 
 If the above code is executed on multiple nodes/processes, then only _one_ subscriber will receive events.
 
-Subscribing twice with one subscription id on one `CompetingConsumerSubscriptionModel` instance throws `DuplicateSubscriptionIdException`. Pausing a subscription id this instance doesn't have throws `UnknownSubscriptionException`. Cancelling a subscription that opted out of competing consumption frees its subscription id. Running the same subscription id on several nodes is fine, since that's the point of the pattern.
+Subscribing twice with one subscription id on one `CompetingConsumerSubscriptionModel` instance throws `DuplicateSubscriptionIdException`. Pausing a subscription id this instance doesn't have throws `UnknownSubscriptionException`. Cancelling a subscription that opted out of competing consumption frees its subscription id.
 
 You can pause a consumer that is waiting for the lease. Pausing it unregisters it from the strategy, so the lease never arrives while it's paused, and `isPaused(id)` returns `true` at once. `resumeSubscription(id)` registers it as a lease candidate again.
 
@@ -71,7 +71,7 @@ competingConsumerSubscriptionModel.pauseSubscription("orders"); // works even be
 competingConsumerSubscriptionModel.isPaused("orders"); // true, whether or not the lease ever arrived
 ```
 
-`isRunning(id)` returns `false` for a consumer that hasn't won the lease, paused or not. A saga's timer poller relies on that to stay off a node that isn't delivering.
+`isRunning(id)` returns `false` for a consumer that hasn't won the lease, paused or not. A saga's timer poller uses it to stay off a node that isn't delivering ([ADR 64](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0064-lease-gate-the-saga-timer-poller.md)).
 
 `SubscriptionModelLifeCycle.pauseSubscription` accepts any started subscription, even when no events are coming through it right now.
 
@@ -94,48 +94,43 @@ A `CompetingConsumerStrategy` can give up a lease in two ways:
 
 ## Delivering while holding the lease
 
-Before `CompetingConsumerSubscriptionModel` hands an event of a competing subscription to the handler, it calls the strategy's `hasLock(subscriptionId, subscriberId)`. While that returns `false`, the event is held back. A `hasLock` that throws counts as `false`.
+Before `CompetingConsumerSubscriptionModel` hands an event of a competing subscription to the handler, it calls the strategy's `hasLock(subscriptionId, subscriberId)`. The event waits while `hasLock` returns `false` or throws, and goes to the handler once it returns `true`.
 
-A held-back event is never dropped. It goes to the handler once `hasLock` returns `true`, or without the lease in the cases the javadoc of `CompetingConsumerSubscriptionModel` lists, such as when the model pauses the subscription after losing its lease. So the same event can reach the handler on two nodes.
+An event also goes to the handler without the lease in the cases the javadoc of `CompetingConsumerSubscriptionModel` lists, such as when the model pauses the subscription after losing its lease. The same event can therefore reach the handler on two nodes, so make the handler safe to run twice on the same event.
 
-With both MongoDB strategies, `hasLock` returns `false` once three quarters of the lease time have passed since the strategy sent the request that last set the lease. With the default lease time of 20 seconds, that is 15 seconds, even when every refresh since has failed.
+With both MongoDB strategies, `hasLock` returns `false` three quarters of the lease time after the strategy sent the request that last set the lease. With the default lease time of 20 seconds that is 15 seconds, even when every refresh since has failed.
 
-The strategy measures that time on the node's own clock, while MongoDB expires the lease on the server's clock. After a failover to a primary whose clock is more than a quarter of the lease time ahead, `hasLock` can return `true` after another node has taken the lease.
+The strategy measures that time on the node's own clock, while MongoDB expires the lease on the server's clock. After a failover to a primary whose clock is more than a quarter of the lease time ahead, `hasLock` can return `true` after another node has taken the lease. [ADR 114](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0114-a-lease-expires-on-the-database-clock-not-the-asking-nodes.md) has the details.
 
-A `CompetingConsumerStrategy` of your own has its `hasLock` called on every event, so it should answer from what it keeps in memory rather than by asking a database, and answer `false` once the lease could have expired.
+If you write your own wrapped subscription model or `CompetingConsumerStrategy`, see [Your own model under catch-up and competing consumers](/docs/extending/your-model-under-catch-up-and-competing-consumers/#under-a-competing-consumer-model).
 
-If you write the wrapped subscription model yourself, don't hold a Java lock (`synchronized` or a `Lock`) while it hands an event to the handler. An event that waits for the lease keeps that Java lock. Every call that needs it, `isRunning(id)` among them, then waits until this node holds the lease again or the model lets the event through.
+With the MongoDB strategies, unregistering and releasing a consumer make at most 5 attempts per MongoDB call, fewer when the configured `RetryStrategy` allows fewer. A lease they don't remove expires after the lease time. A `RetryStrategy` you implement yourself runs its own retry loop and isn't capped.
 
-These models hold no such Java lock:
-
-* `InMemorySubscriptionModel`
-* `NativeMongoSubscriptionModel`
-* `SpringMongoSubscriptionModel`
-* `DurableSubscriptionModel`
-* the blocking `CatchupSubscriptionModel`
-
-With the MongoDB strategies, unregistering and releasing a consumer make at most 5 attempts per MongoDB call, fewer when the configured `RetryStrategy` allows fewer. A lease they don't remove expires on its own after the lease time. A `RetryStrategy` you implement yourself, rather than build with `RetryStrategy.retry()`, runs its own retry loop and isn't capped.
-
-Pausing a subscription or stopping the model while MongoDB can't be reached can wait for as long as a registration keeps trying. Registering a consumer isn't capped, and with the default `RetryStrategy` it tries until MongoDB answers. The strategy uses 16 Java locks, shared by all its consumers, for registering, unregistering and releasing, so an unregister or a release can wait for a registration that uses the same Java lock.
+Registering a consumer isn't capped. With the default `RetryStrategy` it tries until MongoDB answers, so pausing a subscription or stopping the model while MongoDB can't be reached can wait that long. The strategy shares 16 Java locks among all its consumers, so an unregister or a release can wait for a registration that uses the same lock.
 
 ## Life cycle
 
 If the wrapped model isn't running when the `CompetingConsumerSubscriptionModel` is created, such as a `SpringMongoSubscriptionModel` with [`autoStartup(false)`](/docs/layer-0/blocking-subscription-models/#deferring-startup), the competing consumer model is stopped until you call its own `start()`. That call starts the wrapped model too.
 
-Calling `start()` only on the wrapped model runs the subscriptions that opted out of competing consumption. No competing subscription competes for its lease, so every event the wrapped model hands a competing subscription waits. A warning is logged the first time that happens for each such subscription.
+| Call | What happens |
+| :- | :- |
+| `start()` on the wrapped model only | Subscriptions that opted out of competing consumption run. A competing subscription doesn't compete for its lease, so every event the wrapped model gives it waits. A warning is logged the first time that happens for each such subscription. |
+| `start()` on both models, in either order | Each competing subscription registers for its lease. Its events reach the handler once this node holds the lease. |
 
-Calling `start()` on both models, in either order, registers each competing subscription for its lease. Its events reach the handler once this node holds the lease.
+When the `CompetingConsumerStrategy` or the wrapped model throws for a competing subscription, `start(..)` and `resumeSubscription(..)` log a warning and return. A separate thread then tries the subscription again until it is registered for its lease, waiting longer after each failure and logging a warning on every fifth failed try. Once registered, the subscription runs only while this node holds the lease.
 
-When the `CompetingConsumerStrategy` or the wrapped model throws for a competing subscription, `start(..)` and `resumeSubscription(..)` log the failure as a warning and return. A separate thread then tries the subscription again until it is registered for its lease, with a wait between tries that grows after each failure. Every fifth try that fails is logged as a warning. Once registered, the subscription runs only while this node holds the lease.
-
-`stop()`, `pauseSubscription(..)` and `cancelSubscription(..)` throw such a failure, and `resumeSubscription(..)` throws it when it's an `Error`. `start(..)` throws when the wrapped model, or a subscription that opted out of competing consumption, fails to start, after it has tried to start every subscription.
+| Call | When the strategy or the wrapped model fails |
+| :- | :- |
+| `start(..)` | Throws if the wrapped model, or a subscription that opted out of competing consumption, fails to start, after it has tried to start every subscription. |
+| `resumeSubscription(..)` | Throws only when the failure is an `Error`. |
+| `stop()`, `pauseSubscription(..)`, `cancelSubscription(..)` | Throw the failure. |
 
 `isRunning()` returns whether the competing consumer model is started, not whether this node delivers events. It returns:
 
 * `true` on a started node that holds no lease.
 * `false` after `stop()`, until the next `start(..)`.
 * `false` after a `start(..)` that threw, until a later one returns without throwing.
-* `false` for good once `shutdown()` has begun.
+* `false` after `shutdown()` has begun.
 
 To find out whether this node delivers a subscription's events, call `isRunning(id)`, which returns the wrapped model's `isRunning(id)`. The `CompetingConsumerSubscriptionModel` has the wrapped model run a competing subscription while this node holds its lease. A `start()` called on the wrapped model alone runs it there without the lease, and `isRunning(id)` then returns `true` while its events wait for `hasLock`.
 
@@ -147,4 +142,4 @@ Pause a competing subscription with `pauseSubscription(..)` on the `CompetingCon
 
 `shutdown()` shuts the `CompetingConsumerStrategy` down, then the wrapped model, and then makes one attempt to give up each lease, waiting at most 5 seconds for all of them. The MongoDB strategies stop refreshing their leases once they are shut down, so a lease that isn't given up expires after the lease time.
 
-When the wrapped model's own `shutdown()` throws, the competing consumer model's `shutdown()` throws that failure and gives up no lease, since the wrapped model may still deliver. Each event the wrapped model hands over after that waits for `hasLock` again, so this node stops delivering once the strategy stops reporting that this node holds the lease. Once the wrapped model can shut down, call `shutdown()` again, which then tries to give the leases up.
+If the wrapped model's `shutdown()` throws, the competing consumer model's `shutdown()` throws that failure and gives up no lease, since the wrapped model may still deliver. Each event the wrapped model then gives to a subscription waits for `hasLock` again, so this node stops delivering once the strategy stops reporting that it holds the lease. Call `shutdown()` again once the wrapped model can shut down, and it tries to give up the leases.

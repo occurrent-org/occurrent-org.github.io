@@ -8,7 +8,7 @@ layer: "0"
 
 [CloudEvents](https://cloudevents.io/) is a [CNCF](https://www.cncf.io/) specification for describing event data in a common way. In Occurrent, you don't persist your domain events directly to an event store. You convert them to a `CloudEvent`, a standardized envelope around the data in your domain event.
 
-Occurrent stores events in the CloudEvents format, down to the document in the database. You know the structure of your events there, and any tool that reads the database can read them.
+Occurrent stores events in the CloudEvents format, so a stored MongoDB document has the CloudEvents fields. You know the structure of your events there, and any tool that reads the database can read them.
 
 You [convert](/docs/layer-1/cloudevent-conversion/) your domain events into CloudEvents when writing to the [event store](/docs/layer-0/eventstore/). Your domain event classes don't need JSON annotations or any other compromise for a serialization library. The store can also run [queries](/docs/layer-0/eventstore-queries/) over the stored attributes.
 

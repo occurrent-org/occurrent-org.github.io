@@ -1,0 +1,69 @@
+---
+title: "Your own checkpoint storage"
+description: "Implement CheckpointStorage and check it against the conformance suite."
+sidebar:
+  order: 6
+modules: [occurrent-subscription-api-blocking, occurrent-tck-subscription-blocking]
+---
+
+import Dependency from "../../../../components/Dependency.astro";
+
+A blocking `CheckpointStorage` is in `occurrent-subscription-api-blocking`:
+
+<Dependency artifact="occurrent-subscription-api-blocking" />
+
+The [blocking subscription checkpoint storage](/docs/layer-0/blocking-subscriptions/#blocking-subscription-checkpoint-storage) section lists its methods. The reactor `CheckpointStorage` has the same methods and a few more.
+
+## Write conditions
+
+`save` takes a [`CheckpointWriteCondition`](/docs/layer-0/checkpoint-fencing/#checkpoint-write-conditions) as its third argument, and `writeVersion(subscriptionId)` returns the version a condition is judged against. A storage that can't evaluate conditions accepts only `any()`. The snippet below is what the `org.occurrent.UpgradeToOccurrent_0_33` OpenRewrite recipe generates for a Java class that has its own two-argument `save`, and what a Kotlin implementer writes by hand. `save` delegates `any()` to the existing two-argument write and refuses anything stronger, and `writeVersion` returns empty. Leave `evaluatesWriteConditions()` at its default of `false`:
+
+```java
+@Override
+public Checkpoint save(String subscriptionId, Checkpoint checkpoint, CheckpointWriteCondition condition) {
+    if (!(condition instanceof CheckpointWriteCondition.Any)) {
+        throw new UnsupportedOperationException("This storage cannot evaluate " + condition + ", only any() is supported.");
+    }
+    return save(subscriptionId, checkpoint); // your existing unconditional write
+}
+
+@Override
+public OptionalLong writeVersion(String subscriptionId) {
+    return OptionalLong.empty();
+}
+```
+
+This is the complete implementation for a storage without conditions. An implementation written for 0.32.0 or earlier stops compiling against 0.33.0, because `save` gains a third argument and the interface gains `writeVersion`. In Java the recipe adds both methods to every implementation that lacks them, each marked with a `TODO [Occurrent 0.33 upgrade]` comment, and in Kotlin you add them by hand. The [upgrade guide](https://github.com/johanhaleby/occurrent/blob/main/doc/migration/upgrading-to-0.33.0.md) has more.
+
+If your storage can evaluate conditions, return `true` from `evaluatesWriteConditions()`, and the conformance suite below then checks two rules:
+
+* `any()` doesn't change the stored version.
+* `notOlderThan(version)` accepts when nothing is stored, so a checkpoint saved before conditions existed stays readable.
+
+`evaluatesWriteConditionsFor(subscriptionId)` is the per-id version, for a storage whose answer depends on the id. It defaults to what `evaluatesWriteConditions()` returns. The Cluster-safe `SpringRedisCheckpointStorage` constructors return `true` overall and `false` for the subscription ids they refuse, and `forStandalone` returns `true` for those ids too. See [ADR 116](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0116-a-checkpoint-write-from-a-lease-that-has-moved-on-is-refused.md).
+
+## The first checkpoint of a subscription
+
+`DurableSubscriptionModel` and `ManualStartSubscriptionModel` store a new subscription's first position with an `ifAbsent()` write. When that write is refused because a position is already stored, they call `resolveFirstCheckpointRace(subscriptionId, candidate)` on the storage. The reactor `CheckpointStorage` has the same method returning a `Mono`, and `ReactorDurableSubscriptionModel` calls it the same way.
+
+The default returns an empty `Optional` (an empty `Mono` on the reactor side), and the model may then refuse the registration with `StartPositionAlreadyPinnedException`. Override it only if your storage can compare the two positions and write the earlier one in one atomic step, and return the checkpoint that is stored afterwards. The MongoDB checkpoint storages do this as long as no delivery has moved the stored position. [ADR 130](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0130-a-subscriptions-first-position-race-resolves-by-order-not-by-write-order.md) and [ADR 186](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0186-a-save-from-a-later-position-is-refused-once-a-start-position-moved-it-earlier.md) describe the rule.
+
+## Conformance suite
+
+`occurrent-tck-subscription-blocking` contains `CheckpointStorageConformance`, an abstract JUnit 5 test class that all four storages Occurrent ships run against:
+
+<Dependency artifact="occurrent-tck-subscription-blocking" scope="test" />
+
+Extend it and supply a `CheckpointStorageFixture` that hands back a storage holding no checkpoints:
+
+```java
+class MyCheckpointStorageTest extends CheckpointStorageConformance {
+
+    @Override
+    protected CheckpointStorageFixture createFixture() {
+        return new MyCheckpointStorageFixture();
+    }
+}
+```
+
+The fixture also says whether your storage gives back a checkpoint of the same type it was given, with `preservesCheckpointType(checkpoint)`. Both answers are allowed, and `CheckpointStorage` has no method that reports which one a storage has. A fixture that answers `true` has to get the type back, and one that answers `false` has to not get it back, so you can't answer `false` everywhere to be left alone. Either way, the storage has to return `Checkpoint.asString()` unchanged.

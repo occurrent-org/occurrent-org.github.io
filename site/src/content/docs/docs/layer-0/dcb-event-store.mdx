@@ -13,15 +13,15 @@ Most invariants concern one entity. An order cannot ship twice, and an account c
 
 Some invariants span more than one stream. Take a course-enrollment system. A student can enroll in a course only if the course still has a free seat, and only if the student hasn't reached the maximum number of courses they can take at once. The first half of that rule lives on the course and the second half on the student.
 
-Classic domain-driven design pushes you toward picking one aggregate to own the rule, inventing a saga, or accepting eventual consistency. Dynamic Consistency Boundary (DCB) removes the need for any of that. A single decision reads events from both the course and the student, and appends its result in one conditional write. The write fails if an event affecting either the course or the student was appended since your read.
+Classic domain-driven design pushes you toward picking one aggregate to own the rule, inventing a saga, or accepting eventual consistency. Dynamic Consistency Boundary (DCB) offers another option. A single decision reads events from both the course and the student, and appends its result in one conditional write. The write fails if an event affecting either the course or the student was appended since your read.
 
-DCB events are stored as ordinary CloudEvents, in the same store as stream events. The store writes two extensions on a DCB event. `dcbtags` holds the event's tags as one string, and `position` is the global position that stream events share (see [Occurrent CloudEvent extensions](/docs/layer-0/cloudevents/#occurrent-cloudevent-extensions)).
+DCB events are stored as ordinary CloudEvents, in the same store as stream events. The store writes two [extensions](/docs/layer-0/cloudevents/#occurrent-cloudevent-extensions) on a DCB event, `dcbtags` for the tags and `position` for the global position.
 
-Because `position` is shared, stream consumers and subscriptions still see DCB events. A store can hold both stream-written and DCB-written events, and you read each kind with the API that fits the decision.
+A store can hold both stream-written and DCB-written events, and you read each kind with the API that fits the decision. Stream consumers and subscriptions also see DCB events, because `position` is shared.
 
 ## Enabling DCB
 
-An event store has a set of `EventStoreCapability` values that say which of its APIs are on. The values are `STREAM`, `DCB`, or both. The default is `STREAM` only, so an existing application keeps behaving as before, with no new indexes and no new write checks. You turn DCB on in the store's configuration. A store can enable both `STREAM` and `DCB` at once, to keep using streams for some entities and DCB for others. On the MongoDB stores, set it with `EventStoreConfig.Builder.eventStoreCapabilities(...)`:
+An event store has a set of `EventStoreCapability` values that say which of its APIs are on. The values are `STREAM`, `DCB`, or both. The default is `STREAM` only, which adds no indexes and no write checks to an existing application. You turn DCB on in the store's configuration. A store can enable both `STREAM` and `DCB` at once, to keep using streams for some entities and DCB for others. On the MongoDB stores, set it with `EventStoreConfig.Builder.eventStoreCapabilities(...)`:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -43,7 +43,7 @@ An event store has a set of `EventStoreCapability` values that say which of its 
 
 ## Tags and criteria
 
-A `Tag` is a string that Occurrent doesn't interpret. Build the common `key:value` form with `Tag.of("course", courseId)`, or a value-less marker tag with `Tag.of("premium")`. `Tag.parse` reads a tag back from its string form, and `canonical()` returns it. Tags put an event in a consistency boundary, so your domain code doesn't need a stream id.
+A `Tag` is a string that Occurrent doesn't interpret. Build the common `key:value` form with `Tag.of("course", courseId)`, or a value-less marker tag with `Tag.of("premium")`. `Tag.parse` reads a tag back from its string form, and `canonical()` returns it. The tags of an event decide which consistency boundaries it belongs to, so your domain code doesn't need a stream id.
 
 A `DcbCriteria` describes which events belong to a boundary. Build one alternative with `DcbCriteria.type(...)`, `DcbCriteria.types(...)` or `DcbCriteria.tags(...)`, then refine it fluently:
 
@@ -55,7 +55,7 @@ A `DcbCriteria` describes which events belong to a boundary. Build one alternati
 | `anyOf(...)` | Events that match any one of several alternatives. |
 | `tagsAnyOf(...)` | Shortcut for `anyOf` over several single-tag alternatives. |
 
-Inside one alternative, types are any-of and tags are all-of. `DcbCriteria.type("StudentEnrolledInCourse").tags(course, student)` reads as "this type, and both of these tags together".
+For example, `DcbCriteria.type("StudentEnrolledInCourse").tags(course, student)` reads as "this type, and both of these tags together".
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -146,7 +146,7 @@ The DCB DSL (see [DCB with domain events](/docs/layer-1/dcb-with-domain-events/)
 
 ## The DCB event store
 
-`DcbEventStore` is the low-level API. `read(criteria)` returns a `DcbEventStream`, `exists(criteria)` and `count(criteria)` answer cheaper yes-or-no and how-many questions over the same criteria, and `append(events)` or `append(events, condition)` writes DCB-tagged CloudEvents.
+`DcbEventStore` is the low-level API. `read(criteria)` returns a `DcbEventStream`, `exists(criteria)` and `count(criteria)` check existence and count events more cheaply over the same criteria, and `append(events)` or `append(events, condition)` writes DCB-tagged CloudEvents.
 
 To use `DcbEventStore` directly, without an application service, run a read-decide-append cycle:
 
@@ -154,7 +154,7 @@ To use `DcbEventStore` directly, without an application service, run a read-deci
 2. Decide the new events from what you read.
 3. Append them with `DcbAppendCondition.failIfEventsMatch(criteria, consistencyToken)`. The append throws `DcbAppendConditionNotFulfilledException` if anything matching your boundary was committed after your read. When it does, retry the whole cycle.
 
-To fail on any concurrent append, not only one matching a boundary, use `DcbAppendCondition.wholeStoreLock()` or `wholeStoreLock(consistencyToken)`. It is the same as `failIfEventsMatch(DcbCriteria.all())`, and the form to prefer.
+To fail on any concurrent append, not only one matching a boundary, use `DcbAppendCondition.wholeStoreLock()` or `wholeStoreLock(consistencyToken)`. Prefer it over the equivalent `failIfEventsMatch(DcbCriteria.all())`.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -198,7 +198,7 @@ To fail on any concurrent append, not only one matching a boundary, use `DcbAppe
 
 ### Reading part of a boundary<HeadingBadge text="Added in 0.31.0" />
 
-`read`, `exists` and `count` each take an optional `DcbReadOptions` with a range of DCB positions. A read can also select part of the matching events with a `direction`, `skip` and `limit`. `exists` and `count` use the criteria and the position range, and ignore those three selection options.
+`read`, `exists` and `count` each take an optional `DcbReadOptions` with a range of DCB positions. A read can also select part of the matching events with a `direction`, `skip` and `limit`. `exists` and `count` use the criteria and the position range, and ignore `direction`, `skip` and `limit`.
 
 The position range is what a catch-up or a resumed subscription uses. `DcbReadOptions.afterPosition(p)` reads only what was appended after DCB position `p`, `upToPosition(p)` stops at `p` inclusive, and `between(after, upTo)` does both. Without options you get `fromBeginning()`, everything up to the highest DCB position at read time.
 
@@ -232,15 +232,17 @@ The position range is what a catch-up or a resumed subscription uses. `DcbReadOp
   </TabItem>
 </Tabs>
 
-**Direction never changes the order you get back.** A `DcbEventStream` always lists events ascending by DCB position. `BACKWARD` decides which end `skip` and `limit` start from. Read 10 events backwards and you get the 10 newest, still oldest-first.
+| Option | Effect |
+| :- | :- |
+| `direction` | A `DcbEventStream` always lists events ascending by DCB position. `BACKWARD` decides which end `skip` and `limit` start from, so reading 10 events backwards gives the 10 newest, oldest first. |
+| `skip` | Applied before `limit`. `backwards().skip(4).limit(1)` skips the four newest matches and returns the fifth newest. A large MongoDB skip can be expensive, so use position ranges for catch-up and large scans. |
+| `limit` | Caps how many events come back. |
 
-**Skip happens before limit.** `backwards().skip(4).limit(1)` skips the four newest matches and returns the fifth newest. A large MongoDB skip can be expensive, so use position ranges for catch-up and large scans.
-
-**Direction, skip and limit do not affect the consistency token.** The token reflects every event matching the criteria at read time, not the handful you asked for. A read using `fromBeginning().backwards().limit(1)` followed by a `failIfEventsMatch(boundary, token)` append still fails if anything else was appended to that boundary, including events the read never returned.
+None of the three affects the consistency token. The token reflects every event matching the criteria at read time, not only the ones you asked for. A read using `fromBeginning().backwards().limit(1)` followed by a `failIfEventsMatch(boundary, token)` append still fails if anything else was appended to that boundary, including events the read didn't return.
 
 ## DCB on an existing store
 
 <a id="notes" />
 
-* Existing historical stream events are not automatically DCB-readable. A DCB read matches on the `dcbtags` extension, and a stream-written event never has one, so history written before DCB was enabled needs `dcbtags` added and a `position` backfill before a DCB query can see it. The [position-backfill runbook](https://github.com/johanhaleby/occurrent/blob/main/doc/runbooks/position-backfill.md) covers the `position` part.
+* Events written before DCB was enabled can't be read with DCB. A DCB read matches on the `dcbtags` extension, and a stream-written event never has one, so history written before DCB was enabled needs `dcbtags` added and a `position` backfill before a DCB query can see it. The [position-backfill runbook](https://github.com/johanhaleby/occurrent/blob/main/doc/runbooks/position-backfill.md) covers the `position` part.
 * Turning on `DCB` (or `STREAM`) for the first time on an existing store can create the indexes that capability needs on startup. [MongoDB indexes](/docs/stores/mongodb-indexes/#adding-a-capability-to-an-existing-store) lists them and how to build them before you deploy.
