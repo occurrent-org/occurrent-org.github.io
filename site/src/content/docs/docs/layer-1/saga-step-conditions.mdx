@@ -220,23 +220,25 @@ The same test can be written either way. In the example below, `amount > 100` on
   </TabItem>
 </Tabs>
 
-The guard in this example could have compared against `received.initiating<PurchaseStarted>().total` instead of a fixed number, the way `collecting-payment`'s guard does. The condition version could not have written that same test, since its predicate only ever sees the one event it is testing. Three things differ between the two.
+A guard could have compared against `received.initiating<PurchaseStarted>().total` instead of a fixed number, the way `collecting-payment`'s guard does. The condition version could not write that test.
 
-1. A guard's predicate sees the arriving event and everything the instance has kept so far. A condition's predicate sees only the one event it is testing, so a test that needs another event, a running count, or the initiating event's own data has to be a guard.
-2. A guard is checked only when its own event type arrives. A condition is re-evaluated on every event the step receives, whatever type it is, because any of them could be the one that satisfies it.
-3. An `on<T>` branch's reaction can ask for the delivering event's `EventMetadata`, which [Saga correlation and filters](/docs/layer-1/saga-correlation/#event-metadata) describes. A condition branch's reaction never gets it.
+| | Guard (`on<T>` with `onlyIf`) | Condition (`on(event(...))`) |
+| --- | --- | --- |
+| What the predicate sees | The arriving event and everything the instance has kept so far | Only the one event it is testing. A test that needs another event, a running count, or the initiating event's data has to be a guard |
+| When it is checked | Only when its own event type arrives | On every event the step receives, whatever its type, because any of them could be the one that satisfies it |
+| `EventMetadata` in the reaction | The reaction can ask for it, see [Saga correlation and filters](/docs/layer-1/saga-correlation/#event-metadata) | The reaction cannot |
 
-A pure test of one event's own contents that should combine or count belongs in the condition. Everything else is a guard.
+Use a condition for a test of one event's own contents that should combine or count. Use a guard for everything else.
 
 ### Condition rules
 
-1. Entering a step starts its events over from empty, and a `transitionTo` naming the step the saga is already in enters it again like any other target. So an `on<T>` branch that loops back on itself puts every condition declared next to it back to zero, however many matching events they had counted by then.
-2. A condition on the first step that names the start event's own type only counts events arriving after the start. The start event is what enters that step, so it never also counts towards it, and a condition built from the start type never fires on the delivery that created the instance.
-3. A condition cannot test for absence, and there is no negation to build such a test from. `event(...)` only asks whether enough matching events have arrived, so a condition only gets closer to being satisfied as events arrive, never further away, and that is what lets it be checked afresh on each event. Use the step's `timeout` to say that an event did not arrive in time.
-4. `allOf` refuses two children that one event can satisfy at once. When the same `event(...)` appears under more than one child, `allOf(...)` throws `IllegalArgumentException` naming the type they share, and since a saga is normally declared at startup, that happens there rather than on a delivery. `allOf(event<A>(2), event<A>(3))` reads as five events and would be satisfied by three, and `allOf(event<A>(), anyOf(event<A>(), event<B>()))` reads as two and would be satisfied by one `A`. Ask for a single `event(type, count)` with the total instead.
+1. Entering a step starts its events over from empty, and a `transitionTo` naming the step the saga is already in enters it again like any other target. An `on<T>` branch that loops back on itself puts every condition declared next to it back to zero, however many matching events they had counted.
+2. A condition on the first step that names the start event's own type counts only events arriving after the start, because the start event is what enters the step. A condition built from the start type therefore never fires on the delivery that created the instance.
+3. A condition cannot test for absence, and there is no negation. `event(...)` only asks whether enough matching events have arrived, so a condition gets closer to being satisfied as events arrive and never further away. Use the step's `timeout` to say that an event did not arrive in time.
+4. `allOf(...)` throws `IllegalArgumentException` naming the type when one event can satisfy two of its children. A saga is normally declared at startup, so that happens there and not on a delivery. `allOf(event<A>(2), event<A>(3))` reads as five events and would be satisfied by three, and `allOf(event<A>(), anyOf(event<A>(), event<B>()))` reads as two and would be satisfied by one `A`. Ask for a single `event(type, count)` with the total instead.
 
-   A supertype next to one of its subtypes stays legal, since `allOf(event<BaseEvent>(), event<A>())` is a reasonable way to ask for one `A` plus one event of any kind. So do two predicates over the same type, since nothing can tell a copied predicate from a genuinely different test. `anyOf` allows a repeated alternative, because it is satisfied by exactly what it asks for.
-5. A predicate has to answer the same way every time it is handed the same event. The same event is passed to the predicate more than once, because a step counts its kept events again on every delivery and a replay works through all of them from the start. A predicate that reads the clock, a random source, mutable state or a remote service can answer differently the second time, which makes a replay reach a different outcome than the original run. It's important to keep in mind that nothing checks this for you.
+   Two cases are allowed. A supertype next to one of its subtypes, since `allOf(event<BaseEvent>(), event<A>())` asks for one `A` plus one event of any kind. And two predicates over the same type, since nothing can tell a copied predicate from a genuinely different test. `anyOf` allows a repeated alternative.
+5. A predicate has to answer the same way every time it gets the same event. Occurrent passes the same event to it more than once, because a step counts its kept events again on every delivery and a replay works through all of them from the start. A predicate that reads the clock, a random source, mutable state or a remote service can answer differently the second time, so a replay can reach a different outcome than the original run. Nothing checks this.
 
 ## Callback visibility
 
@@ -295,15 +297,15 @@ A guard's `onlyIf` and a `timeout`'s reaction read everything the instance has k
 
 ## Counted conditions and `stepWindow`
 
-A condition declared in a step, such as
+A condition such as
 
 ```kotlin
 on(event<ReadingTaken>(2), then = end)
 ```
 
-is worked out from how many `ReadingTaken` events the step has received, and the step counts them again on every delivery. It can do that because it keeps every event it receives for as long as the instance stays in it, however many arrive.
+fires once the step has received two `ReadingTaken` events. The step keeps every event it receives while the instance is in it, and counts them again on every delivery.
 
-But sometimes a step receives far more events than the two it is waiting for. A sensor reporting every second fills `monitoring` with thousands of readings, and all of them are stored with the instance. `stepWindow` caps how many of the current step's own events are kept. There is no cap unless you set one, and the smallest you can set is 1:
+A step can receive far more events than the two it waits for. A sensor reporting every second fills `monitoring` with thousands of readings, and all of them are stored with the instance. `stepWindow` caps how many of the current step's own events are kept. There is no cap unless you set one, and the smallest you can set is 1:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -326,31 +328,31 @@ But sometimes a step receives far more events than the two it is waiting for. A 
 
 `SpringMongoSagaStateStore` logs a warning when an instance's retained events reach 1,000, since that is the count that starts pushing the saga document towards MongoDB's 16 MB limit. It doesn't warn again until the count has dropped below 1,000 and reached it once more. A saga running on a state store of your own gets no such warning.
 
-Once you set a cap, a step can no longer count its events over again, because the oldest ones are thrown away as new ones arrive. Occurrent keeps a running count for each `event(...)` check in the instance's state instead, and adds to it as matching events arrive.
+### What a cap changes
 
-A step with a cap still completes on the same event it would have completed on without one.
+With a cap the oldest events are dropped as new ones arrive, so a step can no longer count them again. Occurrent stores a running count for each `event(...)` check instead. A step with a cap completes on the same event it would have completed on without one.
 
-A cap does change what a guard, a condition branch's reaction and a `timeout` can read, because they see only the events the instance still has. A guard that counts `PaymentFailed` across a self-looping step needs its threshold to fit inside `stepWindow`, the same requirement [`historyWindow`](/docs/layer-1/saga-delivery/#retained-events-in-a-flow-saga) has for a guard that counts back across steps.
+A cap does change what a guard, a condition branch's reaction and a `timeout` can read, because they see only the events the instance still has. A guard that counts `PaymentFailed` across a self-looping step needs its threshold to fit inside `stepWindow`, the same requirement [`historyWindow`](/docs/layer-1/saga-delivery/#retained-events-in-a-flow-saga) has for a guard that counts back across steps. `historyWindow` limits how many of an earlier step's events an instance keeps after moving on.
 
-`historyWindow` is a separate limit on how many of an earlier step's events an instance keeps after moving on. [Retained events in a flow saga](/docs/layer-1/saga-delivery/#retained-events-in-a-flow-saga) describes it.
+Two facts hold at any cap of 1 or more. `received.initiating<T>()` reaches the start event, which is kept as the first retained event and does not count against the cap. The event that fired a branch is the last element of `received.asList()`.
 
-`stepWindow` is applied on every delivery. An event counts toward the cap when its type is declared, meaning one of the flow's own `on(...)` branches or an `event(...)` check in a condition branch names it. A repeat of the type that started the instance counts too.
+### Which events count toward the cap
 
-An event of any other type is still retained, but it doesn't count toward the cap. `stepWindow` drops it only when the cap drops a counted event that arrived after it.
+An event counts toward the cap when its type is declared, meaning one of the flow's own `on(...)` branches or an `event(...)` check in a condition branch names it. A repeat of the type that started the instance counts too.
+
+An event of any other type is retained but does not count. The cap drops it only when it drops a counted event that arrived after it.
 
 For example, take `stepWindow(2)` and the events A, x, B, C, D, where x is of a type no step declares. C arriving drops A and keeps x. D arriving drops B, and x goes with it, because the kept events are always an unbroken run ending with the newest.
 
-`historyWindow` can drop an event that doesn't count toward the cap too. Once the flow has left the step the event arrived in, the event is part of the history kept from earlier steps, and a later transition can drop it the same as a counted one.
+Such an event reaches a flow only through a `replacementFilter` wider than the flow's own types, or a `CloudEventTypeMapper` that maps several domain types onto one CloudEvent type string. A `narrowingFilter` cannot let one in, because it only narrows the filter derived from the flow's types.
 
-Such an event reaches a flow saga only through a `replacementFilter` wider than the flow's own types, or a `CloudEventTypeMapper` that maps several domain types onto one CloudEvent type string. A `narrowingFilter` cannot let one in, because it only narrows the filter derived from the flow's types.
+`historyWindow` can drop such an event once the flow has left the step the event arrived in. A step that only receives events of undeclared types keeps growing, since none of them count.
 
-A step that only receives events of types no step declares keeps growing with no limit from `stepWindow`, since none of those events count toward the cap.
+With both `historyWindow` and `stepWindow` set, an instance keeps at most `historyWindow + 2 * stepWindow + 1` events of the types `stepWindow` counts at any one moment, and events of any other type come on top of that. `stepWindow` is doubled because a transition keeps the events of the step being left so that step's reaction can read them, and the step being entered then fills its own cap before anything is dropped. [ADR 0123](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0123-a-step-conditions-counts-are-carried-so-the-steps-events-can-be-dropped.md) explains the doubled cap, and [ADR 0129](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0129-a-flow-sagas-stepwindow-caps-only-its-own-declared-events.md) the events that don't count.
 
-Set both `historyWindow` and `stepWindow` and, at any one moment, an instance keeps at most `historyWindow + 2 * stepWindow + 1` events of the types `stepWindow` counts. Events of any other type come on top of that. `stepWindow` is doubled because a transition keeps the events of the step being left so that step's reaction can read them, and the step being entered then fills its own cap before anything is dropped.
+### Naming predicates
 
-Two things stay true at any cap of 1 or more. `received.initiating<T>()` reaches the start event, which is kept as the first retained event and never counts against the cap, and the event that fired a branch is the last element of `received.asList()`.
-
-When your application restarts, or you deploy a new version, Occurrent has to work out which check each stored count belongs to. It matches them on the event type and on a name you give the predicate, the `predicateId` argument. The name is needed because a lambda has no name of its own, so nothing about it would tell Occurrent that you changed what it tests:
+If an event check takes a predicate, Occurrent has to match each stored count to its check when your application restarts or you deploy a new version. It matches on the event type and on a name you give the predicate, the `predicateId` argument. A lambda has no name, so nothing about it would tell Occurrent that you changed what it tests:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -373,17 +375,13 @@ When your application restarts, or you deploy a new version, Occurrent has to wo
   </TabItem>
 </Tabs>
 
-So on a flow that sets `stepWindow`, give every `event(...)` check that takes a predicate a name. It makes no difference how many events the check waits for, one needs a name as much as five does, and `build()` throws an `IllegalStateException` naming the step and the event type if you miss one.
+On a flow that sets `stepWindow`, give every `event(...)` check that takes a predicate a name, whatever count it waits for. `build()` throws an `IllegalStateException` naming the step and the event type if you miss one. On a flow without a cap, `event(type, count, predicate)` needs no name and a name given anyway does nothing. A guard's `onlyIf` never needs a name, because it is checked against the event that just arrived and is not counted.
 
-None of this applies to a flow without a cap. There `event(type, count, predicate)` needs no name, and a name given anyway does nothing.
+Under a cap, `build()` also refuses two `event(...)` checks over the same event type that share a name while testing different things, because Occurrent could not tell their two counts apart. They can share a name when they use the same predicate, which means passing the same predicate variable to both. Two lambdas written out separately count as different predicates even when the source looks identical.
 
-`build()` refuses one more thing under a cap. Two `event(...)` checks over the same event type cannot share a name while testing different things, because Occurrent would have no way to tell their two counts apart.
+### Changing a deployed step
 
-They can share a name when they use the same predicate, which means passing the same predicate variable to both. Two lambdas written out separately count as different predicates even when the source looks identical.
-
-A guard's `onlyIf` never needs a name, because a guard is checked against the event that just arrived instead of being counted.
-
-The thing to watch out for is keeping the name while changing what the predicate tests, since nothing can catch that for you. An instance that was already waiting in that step keeps the count it built up under the old test, so readings above 40 still count towards a step that now asks for readings above 80. Change the name along with the test:
+Keeping the name while changing what the predicate tests is the mistake to avoid, and nothing can catch it for you. An instance that was already waiting in the step keeps the count it built up under the old test, so readings above 40 still count towards a step that now asks for readings above 80. Change the name along with the test:
 
 ```kotlin
 // Before
@@ -401,8 +399,8 @@ step("monitoring") {
 }
 ```
 
-A new name has a consequence for the instances already waiting in that step, since their count was kept under the old one. Occurrent counts the step's events again for those instances. That works as long as the cap has not thrown any of those events away, so an instance still inside the cap counts its kept events again and continues.
+With a new name, Occurrent counts the step's events again for the instances already waiting in it. That works while the cap has not dropped any of those events.
 
-Once the cap has thrown events away, changing what a capped step waits on makes each instance in that step throw an `IllegalStateException` naming the step on its next delivery. That holds for an event type as well as for a predicate's name. Retrying does not help, because the events those counts would be rebuilt from are gone. Put the previous condition declaration back until those instances have moved on, or delete the instance if you don't need to keep it running.
+Once the cap has dropped events, changing what a capped step waits on makes each instance in that step throw an `IllegalStateException` naming the step on its next delivery. That holds for an event type as well as for a predicate's name. Retrying does not help, because the events the counts would be rebuilt from are gone. Put the previous condition declaration back until those instances have moved on, or delete the instance if you don't need to keep it running.
 
-Changing only the count is safe and needs no new name. The stored count is how many events matched, not how many the check was waiting for, so it stays correct when you ask for a different number.
+Changing only the count needs no new name. The stored count is how many events matched, so it stays correct when you ask for a different number.

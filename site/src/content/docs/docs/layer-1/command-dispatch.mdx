@@ -14,7 +14,7 @@ A [saga](/docs/layer-1/sagas/) or a policy needs to issue commands without knowi
 
 <Dependency artifact="occurrent-command-dispatch" />
 
-`ApplicationService` reads a stream, calls your function and appends what it returns. `DeciderApplicationService` wraps it so that the function is a decider. A `CommandDispatcher` works out which stream a command targets and hands the command to the `ApplicationService` (or an equivalent write path). The saga only knows the command, not the stream id or the decider behind it.
+`ApplicationService` reads a stream, calls your function and appends what it returns. `DeciderApplicationService` wraps it so that the function is a decider. A `CommandDispatcher` resolves the stream a command targets and calls the `ApplicationService` (or an equivalent write path). The saga sends only the command, not the stream id or the decider behind it.
 
 To resolve the target stream, a `CommandDispatcher` implementation needs a `StreamIdResolver<C>`, another single-method interface, `String streamId(C command)`. Write one by hand when the stream id has to be computed from the command, or derive it automatically with `@TargetStreamId`.
 
@@ -22,7 +22,7 @@ To resolve the target stream, a `CommandDispatcher` implementation needs a `Stre
 
 Wiring a `CommandDispatcher` by hand means picking an `ApplicationService`, a `Decider`, and (for the stream case) a `StreamIdResolver`, and connecting them yourself. `CommandDispatchers.decider(...)` and `DcbCommandDispatchers.decider(...)` do that for you, one factory per style of decider.
 
-For a stream-keyed decider, `org.occurrent.command.CommandDispatchers.decider(deciderApplicationService, decider, streamIdResolver)` builds a `CommandDispatcher<C>` that resolves the stream id, then executes the decider through the application service. It lives in `occurrent-command-dispatch`, the same module as `CommandDispatcher` itself, but using it also pulls in `occurrent-decider`, a light, optional dependency you'd otherwise add yourself.
+For a stream-keyed decider, `org.occurrent.command.CommandDispatchers.decider(deciderApplicationService, decider, streamIdResolver)` builds a `CommandDispatcher<C>` that resolves the stream id, then executes the decider through the application service. It lives in `occurrent-command-dispatch`, the same module as `CommandDispatcher` itself, but it needs `occurrent-decider` on the classpath.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -100,7 +100,7 @@ A dispatcher usually handles a whole family of related commands, not just one, s
 
 When every command in the family already has a field that holds the stream id, you can skip writing the resolver and derive it from an annotation instead, as shown in [Deriving the stream id from annotations](/docs/layer-1/command-dispatch/#deriving-the-stream-id-from-annotations).
 
-For a [`DcbDecider`](/docs/layer-1/dcb-with-domain-events/#coupling-a-decider-to-a-boundary), `org.occurrent.command.dcb.DcbCommandDispatchers.decider(dcbDeciderApplicationService, dcbDecider)` takes only those two arguments. A `DcbDecider` already has its own `DcbCriteria` and `TagGenerator`, so there's no stream id to resolve. This factory lives in its own module, `occurrent-command-dispatch-dcb`, kept separate from `occurrent-command-dispatch` so that dispatching commands to plain, stream-keyed deciders doesn't pull in the DCB and CloudEvent stack.
+For a [`DcbDecider`](/docs/layer-1/dcb-with-domain-events/#coupling-a-decider-to-a-boundary), `org.occurrent.command.dcb.DcbCommandDispatchers.decider(dcbDeciderApplicationService, dcbDecider)` takes only those two arguments. A `DcbDecider` already has its own `DcbCriteria` and `TagGenerator`, so there's no stream id to resolve. This factory lives in its own module, `occurrent-command-dispatch-dcb`, so dispatching to stream-keyed deciders doesn't pull in the DCB and CloudEvent stack.
 
 <Dependency artifact="occurrent-command-dispatch-dcb" />
 
@@ -170,20 +170,18 @@ The starter registers a `StreamIdResolver` bean for you. See [What the starter c
 
 ## Delivery and batching
 
-Delivery is at-least-once, so whatever `dispatch` calls into must be safe to run twice on the same command. Running it twice should never append the same events a second time.
+Delivery is at-least-once, so whatever `dispatch` calls into must be safe to run twice on the same command.
 
-There is a second, optional method, `void dispatchAll(List<C> commands)`. A saga hands one reaction's whole command list to it in a single call, and the default implementation just dispatches them one at a time, which is what a plain lambda dispatcher gets.
+A saga dispatches before it saves its own state, so a failure part way through a reaction's commands makes the redelivery issue the earlier ones again. [Delivery contract](/docs/layer-1/saga-delivery/#delivery-contract) has the details. For a receiver backed by an `ApplicationService` the repeat is harmless, because it re-reads the stream and the target rejects a command it has already applied. For something external that isn't safe to repeat, such as sending an email or charging a card, the repeated prefix is the thing to watch out for.
 
-That matters because a saga dispatches before it saves its own state. If the third of three commands fails, the first two have already been dispatched, the state is not saved, and the redelivery runs the reaction again from the top.
+There is a second, optional method, `void dispatchAll(List<C> commands)`. A saga passes one reaction's whole command list to it in a single call. The default implementation dispatches them one at a time, which is what a plain lambda dispatcher gets. Every dispatcher from [`CommandDispatchers`](/docs/layer-1/command-dispatch/#convenience-factories) overrides it, so you get batching without asking for it.
 
-There is no per-command progress marker, so a command that keeps failing re-issues the ones before it every time. For a receiver backed by an `ApplicationService` that is harmless, because it re-reads the stream and the target rejects a command it has already applied. For something external that isn't safe to repeat, such as sending an email or charging a card, that repeated prefix is the thing to watch out for.
+| Commands in the reaction | Appends |
+| --- | --- |
+| Three to order A | One. If one of them fails, none of the three is written |
+| One to order A, one to order B | Two |
+| One to order A, one to order B, one to order A | Three, because only consecutive commands aimed at the same stream, or the same [DCB](/docs/layer-1/dcb-with-domain-events/) boundary, are batched and dispatch keeps their order |
 
-Every dispatcher from [`CommandDispatchers`](/docs/layer-1/command-dispatch/#convenience-factories) already overrides `dispatchAll`, so you get the batching without asking for it. A run of consecutive commands aimed at the same stream, or at the same [DCB](/docs/layer-1/dcb-with-domain-events/) boundary, becomes one append. If a command in that run fails, none of it is written.
+`DcbCommandDispatchers.invocation(...)` does not batch, because two invocations sharing a boundary can have different `TagGenerator`s and one append can only be tagged one way. Write your own override when the target is something Occurrent knows nothing about and you can write a batch together, for example inside one transaction. That makes the batch all-or-nothing for that dispatcher. It does not make dispatch exactly-once.
 
-Only consecutive commands aimed at the same target are batched, because dispatch preserves order. A reaction that issues one command to order A, one to order B, then another to order A is three appends rather than two, since the two order-A commands aren't next to each other.
-
-The one exception is `DcbCommandDispatchers.invocation(...)`, because two invocations sharing a boundary can each have their own `TagGenerator` and a single append can only be tagged one way. Write your own override when the target is something Occurrent knows nothing about and you can write a batch together, for example inside one transaction.
-
-Overriding `dispatchAll` does not make dispatch exactly-once, and Occurrent does not promise that. It only means that when a command fails, none of the earlier commands in the same batch are written, and only for the dispatcher whose `dispatchAll` you overrode. The contract stays at-least-once either way.
-
-When you decorate a dispatcher, to add logging or metrics for example, extend `ForwardingCommandDispatcher` rather than implementing the interface again. `dispatchAll` is a default method, so a decorator that overrides `dispatch` and delegates silently turns the delegate's one-append `dispatchAll` back into one `dispatch` call per command, and the earlier commands in a batch can be written before a later one fails. The base class forwards both methods to the delegate, so you override only what you change.
+When you decorate a dispatcher, to add logging or metrics for example, extend `ForwardingCommandDispatcher` and override only what you change. It forwards both `dispatch` and `dispatchAll` to the delegate. `dispatchAll` is a default method, so a decorator that implements the interface and overrides only `dispatch` turns the delegate's one-append `dispatchAll` back into one `dispatch` call per command. The earlier commands in a batch can then be written before a later one fails.

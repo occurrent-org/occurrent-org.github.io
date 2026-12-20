@@ -9,7 +9,10 @@ addedIn: "0.33.0"
 
 Without batching, a catch-up replay reads the store once and writes it once for every event. `CatchupProjectionFeed`, and a `DomainEventFeed` built on it (see [Feeding domain events instead of CloudEvents](/docs/layer-0/push-subscription/#feeding-domain-events-instead-of-cloudevents)), buffer replayed events per view instance instead and write them in batches. A history of N events over K view instances then takes about 2K store round trips rather than 2N, and about two per batch when the repository also implements the bulk operations described below. Batching is on by default.
 
-Only `CatchupProjectionFeed` and `DomainEventFeed` batch. `ProjectionRunner`, `DcbProjectionRunner`, and the default `@Projection(source = Source.EVENT_STORE)` path register the projection on a `SubscriptionModel` instead, and so does `@Projection(source = Source.PUSH)` bound to a `PushSubscriptionModel` rather than a `DomainEventFeed`. All of those still read and write once per replayed event, because the subscription model runs that catch-up and doesn't tell the view where a replay begins or ends.
+| Registered with | Replay is batched |
+| --- | --- |
+| `CatchupProjectionFeed`, or a `DomainEventFeed` | Yes |
+| `ProjectionRunner`, `DcbProjectionRunner`, the default `@Projection(source = Source.EVENT_STORE)` path, and `@Projection(source = Source.PUSH)` bound to a `PushSubscriptionModel` instead of a `DomainEventFeed` | No. The projection is registered on a `SubscriptionModel`, which runs the catch-up and doesn't tell the view where a replay begins or ends, so each replayed event is read and written on its own |
 
 `Projections.materializedView` (blocking) and `Projections.reactiveUpdateWithMetadata` (reactor), the two builders `CatchupProjectionFeed` and `DomainEventFeed` use internally, take a `MaterializedViewOptions` with a `batchSize`. `batchSize` is the number of buffered events that triggers a write. It counts events across all view instances together. The default is 1000. The example below tunes it down to 200:
 
@@ -35,7 +38,7 @@ During a replay with batching, the read model lags behind:
 
 Within one view instance, events are still applied in the order they arrived.
 
-The projection DSL has never promised an up-to-date read model during a replay, only a correct one once the replay finishes, and batching keeps that promise.
+The read model is correct once the replay finishes, and not before.
 
 ## Batching in a view you build yourself
 
@@ -51,7 +54,7 @@ public interface ReplayAware {
 }
 ```
 
-Start buffering in `replayStarted()`, write the buffer in `replayCompleted()`, and drop it in `replayAbandoned()`. The feed records the catch-up as finished right after `replayCompleted()` returns, so write everything before it returns. For example:
+Start buffering in `replayStarted()`, write the buffer in `replayCompleted()`, and drop it in `replayAbandoned()`. Write the whole buffer inside `replayCompleted()`, because the feed records the catch-up as finished as soon as it returns. For example:
 
 ```java
 class OrderStatusView implements MaterializedView<OrderEvent>, ReplayAware {
@@ -101,14 +104,13 @@ On the reactor stack the interface is `ReactiveReplayAware`, in `org.occurrent.d
 
 ## Partial failure
 
-A batch write is not atomic across view instances. When it fails partway, some instances are durable and some are not, the same as a plain loop over `save` failing partway would leave. It's safe for these reasons:
+A batch write is not atomic across view instances. When it fails partway, some instances are durable and some are not, as a plain loop over `save` failing partway would leave.
 
-* Nothing stays buffered when the catch-up is recorded as finished. That record tells the next start not to replay. The flush happens before it, so a stored instance is never behind what the record claims.
-* A failed write fails the whole catch-up, the same as a failed write always has outside a replay. The finished record is not written, and the next start replays the whole history again.
-* A stopped replay discards its buffer instead of writing it. `replayAbandoned()` runs and drops whatever was buffered, because a stopped catch-up records no finished marker, so the next start replays everything anyway and a partial write would only store state that replay recomputes.
-* Retrying a lost optimistic-locking update stays scoped to one view instance at a time. Pass a `retryStrategy` other than `RetryStrategy.none()` to `Projections.materializedView`/`reactiveUpdateWithMetadata` and a flush falls back to reading and writing one instance at a time, retrying only the one that lost the race, instead of the bulk `findAllById`/`saveAll` round trip. A repository that overrides `saveAll` to issue one bulk database call reports no per-instance outcome, so there's nothing inside it for a retry to target.
+* A failed write fails the whole catch-up, and the next start replays the whole history again.
+* A stopped replay drops its buffer through `replayAbandoned()` and the next start replays everything too.
+* With a `retryStrategy` other than `RetryStrategy.none()` passed to `Projections.materializedView` or `reactiveUpdateWithMetadata`, a flush reads and writes one instance at a time and retries only the one that lost an optimistic-locking race. That replaces the bulk `findAllById` and `saveAll` round trip.
 
-None of this widens the replay's existing at-least-once contract. A failed or stopped catch-up already left the view partially advanced and replayed the same events again next time. A failed catch-up leaves at most one batch of events unsaved.
+A failed catch-up leaves at most one batch of events unsaved, and replay stays at-least-once. [ADR 0110](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0110-a-replay-tells-the-view-where-it-begins-and-ends.md) has the reasoning, including why a repository that overrides `saveAll` gets no per-instance retry.
 
 ## Batching with MongoDB
 
@@ -118,6 +120,4 @@ Occurrent's MongoDB `ViewStateRepository` implementations read and write a whole
 * the one behind `materialized(crudRepository, ...)`, which uses a Spring Data `CrudRepository`
 * the store the `@Projection` annotation uses when you declare no store bean
 
-They do this by overriding `findAllById` and `saveAll`. It only applies with the default `RetryStrategy.none()`. With a retry strategy, a batch is read and written one view instance at a time, as described above.
-
-You don't need an extra MongoDB index for this. Both the read and the write look documents up by `_id`, which every MongoDB collection already has an index on.
+They do this by overriding `findAllById` and `saveAll`. It only applies with the default `RetryStrategy.none()`. With a retry strategy, a batch is read and written one view instance at a time, as described above. No extra MongoDB index is needed, since both look documents up by `_id`.

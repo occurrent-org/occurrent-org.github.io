@@ -15,7 +15,13 @@ Snapshots are an opt-in optimization. Use them only when rebuilding a stream's c
 
 A snapshot caches a stream's state at a known version, so a later command replays only the events written after it instead of the whole history. Occurrent supports this for a [Decider](/docs/overview/deciders/) (the decision state) and for a plain [View](/docs/layer-1/views/), on stream and DCB stores, on both the blocking and reactor stacks.
 
-A snapshot is a discardable, schema-versioned cache, never a source of truth. If the stored schema version does not match the one you declare, or no snapshot exists, Occurrent falls back to a full replay. With snapshots on, each command reads the snapshot once and then reads the events written after it. If you don't use snapshots, nothing changes. The rationale is recorded in [ADR 61](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0061-first-class-snapshot-support.md).
+A snapshot is a discardable, schema-versioned cache. The events stay the source of truth.
+
+* If the stored schema version does not match the one you declare, or no snapshot exists, Occurrent falls back to a full replay.
+* With snapshots on, each command reads the snapshot once and then reads the events written after it.
+* If you don't use snapshots, nothing changes.
+
+The rationale is recorded in [ADR 61](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0061-first-class-snapshot-support.md).
 
 If a snapshot's version is higher than the stream's last version, Occurrent ignores the snapshot and replays from the initial state. That happens when a stream is reset or truncated below the snapshot, for example when you [archive a stream](/docs/layer-0/eventstore-operations/) with `deleteEventStream` after closing the books (see [Closing the books](#closing-the-books)). The maintained [`@Snapshot`](/docs/spring-boot/snapshot-annotation/) path does the same and rebuilds the snapshot.
 
@@ -51,7 +57,7 @@ Build a `SnapshotDeciderApplicationService` once, around the application service
   </TabItem>
 </Tabs>
 
-Whenever you change the structure of the decider's state, increase the schema version. Snapshots written under the old version are then ignored and rebuilt from a full replay, so you never deserialize an old structure into a new type.
+Whenever you change the structure of the decider's state, increase the schema version. Snapshots written under the old version are then ignored and rebuilt from a full replay, so an old structure is never deserialized into a new type.
 
 ## Choosing when to snapshot
 
@@ -91,7 +97,7 @@ Combine policies with `or`. Pass the policy in the `SnapshotOptions` you give to
   </TabItem>
 </Tabs>
 
-Snapshot persistence is best-effort. The snapshot is saved after the write has completed, so a failure to save the snapshot never undoes the write and a lost snapshot only means the next replay is a little longer. Because a snapshot is always reproducible from the events, this is a safe default. If you need the stored state to stay consistent with every write, maintain it on the write path with [`@Snapshot(mode = SYNCHRONOUS)`](/docs/spring-boot/snapshot-annotation/) or a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/) instead.
+Snapshot persistence is best-effort. The snapshot is saved after the write has completed, so a failure to save the snapshot never undoes the write and a lost snapshot only means the next replay is a little longer. If you need the stored state to stay consistent with every write, maintain it on the write path with [`@Snapshot(mode = SYNCHRONOUS)`](/docs/spring-boot/snapshot-annotation/) or a [synchronous subscription](/docs/layer-1/synchronous-subscriptions/) instead.
 
 ## Snapshots without a decider
 
@@ -137,7 +143,7 @@ For the [Dynamic Consistency Boundary](/docs/layer-0/dcb-event-store/), build a 
 
 The snapshot is versioned by the global DCB position, so a resumed execute reads only the events after the snapshot, and the append still fails if a matching event was written after the snapshot.
 
-Because the key comes from the criteria, changing the boundary later (say a business rule that widens or narrows it) produces a new key, so the old snapshot is left behind and the state rebuilds from the events on its own. If you supply your own key function, keep the criteria's identifying detail in it, so a boundary change still rebuilds cleanly.
+Because the key comes from the criteria, changing the boundary later (say a business rule that widens or narrows it) produces a new key, so the old snapshot is left behind and the state is rebuilt from the events. If you supply your own key function, keep the criteria's identifying detail in it, so a boundary change still rebuilds cleanly.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -163,11 +169,11 @@ Because the key comes from the criteria, changing the boundary later (say a busi
 
 ## Closing the books
 
-"Closing the books" is a domain concept in areas such as accounting, where a period is closed and its closing balance becomes the opening balance of the next period. It is the domain-driven counterpart to a technical every-N snapshot, and Occurrent models it with the tools you have already seen rather than a separate mechanism.
+"Closing the books" is a domain concept in areas such as accounting, where a period is closed and its closing balance becomes the opening balance of the next period. It is the domain-driven counterpart to a technical every-N snapshot, and Occurrent models it with the tools above and no separate mechanism.
 
-Give the decider a terminal state for the closed period. Its `isTerminal` returns true once the books are closed, and from then on the decider refuses any further command. That terminal state is the snapshot trigger, so pair it with `SnapshotPolicies.whenTerminal(decider)`.
+Give the decider a terminal state for the closed period. Its `isTerminal` returns true once the books are closed, and from then on the decider rejects any further command. That terminal state is the snapshot trigger, so pair it with `SnapshotPolicies.whenTerminal(decider)`.
 
-Model each period as its own stream. A closed period is a stream that has reached its end, so you never keep appending to a stream you have already marked terminal. You close `account-42:2026-Q1` and open `account-42:2026-Q2` as a fresh stream. Carry the balance across by modelling it as a domain event, so the closing state lives in the event log and the snapshot stays a discardable optimization.
+Model each period as its own stream. A closed period is a stream that has reached its end, so you never keep appending to a stream you have already marked terminal. You close `account-42:2026-Q1` and open `account-42:2026-Q2` as a fresh stream. Carry the balance across as a domain event, so the closing state lives in the event log.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -208,4 +214,4 @@ Model each period as its own stream. A closed period is a stream that has reache
   </TabItem>
 </Tabs>
 
-Once a closed period's events are genuinely no longer needed, archive them with the event store's [delete operations](/docs/layer-0/eventstore-operations/). If the archived stream had a snapshot, delete it in the same call with `SnapshotStore.delete(key)`. Occurrent's version check catches a snapshot left ahead of a truncated stream, but it is a safety net, so don't rely on it as the primary defense. The runnable [`closing-the-books`](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/snapshot/closing-the-books) example runs this end to end.
+Once a closed period's events are genuinely no longer needed, archive them with the event store's [delete operations](/docs/layer-0/eventstore-operations/). If the archived stream had a snapshot, delete it in the same call with `SnapshotStore.delete(key)`. Occurrent's version check catches a snapshot left ahead of a truncated stream, but delete the snapshot with the stream and don't rely on that check. The runnable [`closing-the-books`](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/snapshot/closing-the-books) example runs this end to end.
