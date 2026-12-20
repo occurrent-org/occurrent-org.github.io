@@ -133,9 +133,9 @@ Adding `await` here would hide the bug you are testing for, because a waiting as
 
 Test the catch-up in front of a push feed separately, because that is where a rebuilt projection either replays its history or silently starts empty. Write history before registering, then assert the projection ends up with the state the whole history implies rather than only the events you pushed afterwards.
 
-## The push and pull agreement
+## Subscription and query give the same result
 
-Running the same projection through a subscription into a stored read model and on demand over a query should give the same result, so assert that they match instead of hand-writing the expected value twice:
+<a id="the-push-and-pull-agreement" />Running the same projection through a subscription into a stored read model and on demand over a query should give the same result, so assert that they match instead of hand-writing the expected value twice:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -171,12 +171,19 @@ Running the same projection through a subscription into a stored read model and 
   </TabItem>
 </Tabs>
 
-A disagreement is a bug in one of the two paths, and this catches classes of mistake a single expected value never will, a filter that selects different events on replay than live, or an id derivation that only works when metadata is present.
+A disagreement is a bug in one of the two paths. It catches mistakes a single expected value misses, such as:
 
-Write a second instance, as above. With only one instance in the store, the on-demand read returns the same result whether or not it filters by instance id, so the test cannot tell a correctly scoped fold from one that applies everything.
+* A filter that selects different events on replay than live.
+* An id derivation that only works when metadata is present.
+
+Write a second instance, as above. With one instance in the store, the on-demand read gives the same result whether or not it filters by instance id. A second instance shows that the projection is scoped to its own.
 
 In Kotlin, `project` on `DomainEventQueries` is an extension function, so import `org.occurrent.dsl.projection.blocking.project` unless your test is in that package. From Java it's the static `Projections.project(projection, queries, instanceId)`, described under [Reading on demand](/docs/layer-1/projections/#reading-on-demand).
 
 For a DCB projection the same pair is `dcbSubscriptions.project(id, projection, repository)` and `dcbQueries.project(projection)`.
 
-A single-instance projection stores its state under the subscription id, not under a value from the events, so read that key. Reading the wrong key gives a test that looks reasonable and always sees `null`. The [projection-dsl example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/projection/projection-dsl) does this pairing for every one of its vignettes, in Java and Kotlin, for stream and DCB.
+A single-instance projection stores its state under the subscription id, not under a value from the events, so read that key.
+
+Reading the wrong key gives a test that always sees `null`.
+
+The [projection-dsl example](https://github.com/johanhaleby/occurrent/tree/occurrent-%OCCURRENT_VERSION%/example/projection/projection-dsl) has this pairing for each of its examples, in Java and Kotlin, for stream and DCB.

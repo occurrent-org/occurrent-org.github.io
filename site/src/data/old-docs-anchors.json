@@ -275,7 +275,7 @@
   "testing-a-projection": "/docs/testing/testing-a-projection/",
   "testing-a-saga": "/docs/testing/testing-a-saga/",
   "testing-in-memory": "/docs/testing/integration-testing/#without-a-framework",
-  "testing-projection-agreement": "/docs/testing/testing-a-projection/#the-push-and-pull-agreement",
+  "testing-projection-agreement": "/docs/testing/testing-a-projection/#subscription-and-query-give-the-same-result",
   "testing-projection-materialized": "/docs/testing/testing-a-projection/#projecting-into-a-store",
   "testing-projection-push": "/docs/testing/testing-a-projection/#push-fed-projections",
   "testing-projection-synchronous": "/docs/testing/testing-a-projection/#synchronous-projections",

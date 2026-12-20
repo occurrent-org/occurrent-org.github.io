@@ -1,0 +1,27 @@
+---
+title: "Retries when an annotated bean subscribes on boundedElastic"
+description: "Which failures the starter retries when an annotated handler subscribes on Schedulers.boundedElastic(), and which it gives up on."
+sidebar:
+  order: 4
+---
+
+This page is for you if you debug a handler that never receives events after its bean was built on a Reactor non-blocking thread. The [user page](/docs/spring-boot/subscription-annotations/#a-bean-built-on-a-reactor-non-blocking-thread) says when a handler subscribes on `Schedulers.boundedElastic()`.
+
+## Failures that are retried
+
+When the subscribe runs on `Schedulers.boundedElastic()`, there's no caller to throw an exception to, so a failure there is logged at `ERROR`. After a failure that might be temporary, an unreachable storage for example, Occurrent tries the subscribe again until an attempt succeeds or the application context closes. The delay between attempts doubles from 100 ms up to 30 seconds, and the handler receives no events until an attempt succeeds.
+
+## Failures that are not retried
+
+Some failures happen the same way on every attempt. Occurrent logs these once and gives up on the subscription. They include:
+
+* a duplicate subscription id, or a filter or start position the model rejects
+* a bean the context doesn't have, has with another type, or has only as an abstract definition
+* a subscription model that was shut down
+* an `Error`
+
+If a bean the subscribe needs, `CheckpointStorage` for example, failed to build, Occurrent looks at the root cause of that build failure to decide whether to try again.
+
+## Handlers on one bean
+
+The handlers on one bean subscribe one after the other. When Occurrent gives up on one handler, it also gives up on the handlers after it, and the log names them. For a singleton bean, fix the cause and restart the application, since Spring builds a singleton only once. For a bean that isn't a singleton, the next instance Spring builds tries to register its handlers again.

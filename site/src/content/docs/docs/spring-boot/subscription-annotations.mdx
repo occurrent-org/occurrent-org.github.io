@@ -182,15 +182,15 @@ If `DomainEvent` is a sealed interface/class (as in the examples above), then al
   </TabItem>
 </Tabs>
 
-The filter Occurrent derives from a sealed type matches the declared type and every concrete type it permits. That only matters if you wrote a `CloudEventTypeMapper` that maps a whole hierarchy onto the type string of the type it was declared with, because a subscription on such a hierarchy used to receive nothing. No mapper Occurrent ships stores an event under a sealed interface's own type.
+The filter Occurrent derives from a sealed type matches the declared type and every concrete type it permits. That matters if your `CloudEventTypeMapper` maps a whole hierarchy onto the declared type's own type string, since a subscription on such a hierarchy used to receive nothing.
 
-If you declare a type listed as refused in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/), Spring Boot startup fails. The message names the type and points you at `eventTypes()`. That section lists which types are refused where.
+If you declare a type listed as refused in [Deriving the Event Filter](/docs/layer-1/deriving-the-event-filter/), Spring Boot startup fails. The message names the type and points you at `eventTypes()`.
 
 ## Event metadata
 
 Add a parameter of type `org.occurrent.cloudevents.EventMetadata` to a method annotated with `@Subscription` or `@StreamSubscription` to get the metadata of the received event. It contains all extension properties added to the [CloudEvent](/docs/layer-0/cloudevents/#cloudevent-metadata), with typed accessors for the common ones: `streamId`, `streamVersion`, and `position` (the global sequence number, or `null` for a stream-written event on a store that does not record a position).
 
-On `@Subscription` and `@DcbSubscription`, `streamId` is the internal generated partition id rather than a domain stream id, but it is always present. For example:
+On `@Subscription` and `@DcbSubscription`, `streamId` is a generated partition id, not your domain stream id, and it is always present. For example:
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -228,7 +228,7 @@ On `@Subscription` and `@DcbSubscription`, `streamId` is the internal generated 
   </TabItem>
 </Tabs>
 
-When you only need the stream id or stream version, annotate a handler parameter with `@StreamId` or `@StreamVersion` instead of taking the whole `EventMetadata`. `@StreamId` binds a `String`, `@StreamVersion` a `long` or `Long`, and they may appear in any order alongside the event and an optional `EventMetadata` parameter. This works on `@Subscription`, `@StreamSubscription`, and `@SynchronousSubscription` (on `@Subscription`, `streamId` is an internal partition id). On `@DcbSubscription` these annotations are rejected at startup, since a DCB handler's stream id and version are internal partition values rather than domain ones.
+When you only need the stream id or stream version, annotate a handler parameter with `@StreamId` or `@StreamVersion` instead of taking the whole `EventMetadata`. `@StreamId` binds a `String`, `@StreamVersion` a `long` or `Long`, and they may appear in any order alongside the event and an optional `EventMetadata` parameter. They work on `@Subscription`, `@StreamSubscription`, and `@SynchronousSubscription`. On `@DcbSubscription` they are rejected at startup, because a DCB handler's stream id and version are generated partition values.
 
 <Tabs syncKey="lang">
   <TabItem label="Java">
@@ -325,8 +325,8 @@ Here's a summary of the different startup modes:
 | StartupMode | Description |
 | - | - |
 | `DEFAULT` | Determine the startup mode based on the properties of the subscription (such as `startAt()` and `resumeBehavior()`). It'll use `BACKGROUND` if the subscription needs to replay historic events before subscribing to new ones (for example if `startAt()` is `StartPosition.BEGINNING`, or `BEGINNING_OF_TIME` on `@StreamSubscription`), otherwise `WAIT_UNTIL_STARTED` will be used. |
-| `WAIT_UNTIL_STARTED` | The subscription waits until it's started up fully before Spring continues starting the rest of the application. Without it, a brand-new subscription can miss an event written by a request that arrives before the subscription has started. As soon as the subscription has received an event that is stored in a `org.occurrent.subscription.api.blocking.CheckpointStorage`, it'll never miss an event during startup. |
-| `BACKGROUND` | The subscription does not wait until it's started up fully before Spring continues starting the rest of the application. It starts in the background instead. Typically, this is useful if you instruct the subscription to start at an earlier date (such as the beginning of time), and you have a lot of events to read before the subscription has caught up. In this case, you may wish to start the Spring application before the subscription has fully started (i.e., before all historic events have been replayed) because waiting for all events to replay takes too long. The subscription will then replay all historic events in the background before switching to continuous mode. |
+| `WAIT_UNTIL_STARTED` | The subscription waits until it's started up fully before Spring continues starting the rest of the application. Without it, a brand-new subscription can miss an event written by a request that arrives before the subscription has started. Once a checkpoint exists in the `CheckpointStorage`, no event is missed during startup. |
+| `BACKGROUND` | Spring continues starting while the subscription replays history in the background. Use it when you start at an earlier date (such as the beginning of time) and replaying takes too long to wait for. |
 
 These modes decide what happens while the application starts. The subscription handlers of a bean built after startup never wait for their replay, whatever `startupMode` says, see [Annotation registration](/docs/spring-boot/subscription-annotations/#annotation-registration).
 
@@ -403,15 +403,4 @@ A handler that starts at `NOW` or `DEFAULT` subscribes on the calling thread bec
 
 When a subscription model other than the one the starter builds blocks while subscribing a `NOW` or `DEFAULT` handler, the bean fails to build instead, and the exception message says what to do. To fix it, build the bean on a thread that may block, with `Schedulers.boundedElastic()` instead of `Schedulers.parallel()` above, or start the handler at the beginning or at an explicit position.
 
-When the subscribe runs on `Schedulers.boundedElastic()`, there's no caller to throw an exception to, so a failure there is logged at `ERROR`. After a failure that might be temporary, an unreachable storage for example, Occurrent tries the subscribe again until an attempt succeeds or the application context closes. The delay between attempts doubles from 100 ms up to 30 seconds, and the handler receives no events until an attempt succeeds.
-
-Some failures happen the same way on every attempt. Occurrent logs these once and gives up on the subscription. They include:
-
-* a duplicate subscription id, or a filter or start position the model refuses
-* a bean the context doesn't have, has with another type, or has only as an abstract definition
-* a subscription model that was shut down
-* an `Error`
-
-If a bean the subscribe needs, `CheckpointStorage` for example, failed to build, Occurrent looks at the root cause of that build failure to decide whether to try again.
-
-The handlers on one bean subscribe one after the other. So when Occurrent gives up on one handler, it also gives up on the handlers after it, and the log names them. For a singleton bean, fix the cause and restart the application, since Spring builds a singleton only once. For a bean that isn't a singleton, the next instance Spring builds tries to register its handlers again.
+When the subscribe runs on `Schedulers.boundedElastic()`, a failure is logged at `ERROR`. Failures that retrying can't fix are logged once, and Occurrent gives up on the subscription and on the handlers after it on the same bean. [Retries when an annotated bean subscribes on boundedElastic](/docs/extending/handler-subscribe-retries/) lists which failures are retried and how.

@@ -1,0 +1,55 @@
+---
+title: "Recording applied appends on your own subscription model"
+description: "Tell the applied-append recorder when a catch-up begins and ends, on a subscription model the Spring Boot starter doesn't configure."
+sidebar:
+  order: 3
+---
+
+This page is for you if you run a [`@Projection` with `recordAppliedAppends = true`](/docs/spring-boot/projection-annotation/#read-your-writes-for-an-asynchronous-projection) on a subscription model of your own, or maintain a projection without the starter. The [`@Projection` page](/docs/spring-boot/projection-annotation/) covers the case where the starter builds the model.
+
+The recorder wrapper that `recordAppliedAppends = true` adds has to know when a catch-up begins and ends. A catch-up replays history that the recorder must not record, and it clears the records from before the replay. The design is in [ADR 132](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0132-an-append-has-an-identity-and-read-your-writes-becomes-a-membership-question.md).
+
+## Reporting a catch-up to the recorder
+
+Pass the wrapper to [`listenForCatchup`](/docs/layer-0/subscription-model-capabilities/) on the subscription model the projection runs on, before you subscribe.
+
+On the blocking stack, `ReplayAwareSubscriptions.findIn(subscriptionModel)` finds the model that has `listenForCatchup`, even when other models wrap it. The reactor stack has no `findIn`, so check the model with `instanceof`. Check the subscription model itself, not a subscription DSL wrapper around it, since the wrappers don't pass the capability on.
+
+If `listenForCatchup` returns `false`, you have to watch the model yourself:
+
+1. When `isCatchingUp(projectionId)` turns `true`, call `catchupStarted` on the wrapper with a new object that identifies this catch-up, a plain `new Object()` for example.
+2. When it turns `false` again, call `historyRead` with that same object.
+
+If nothing calls them, the wrapper records every event of a replay and keeps its old records.
+
+## Clearing on a schedule
+
+Call the wrapper's `pollForClear()` on a schedule, from a thread meant for blocking work. A clear that is due runs on whichever comes first, the projection's next event or the next `pollForClear()` call. A clear that fails because the store is unavailable is tried again the same way.
+
+Without the poll, a projection that receives no further event never clears and keeps the records from before its replay.
+
+The Spring Boot starter does this poll for you. The `replay-poll` properties in [Properties](/docs/spring-boot/projection-annotation/#properties) set its pace. On a model whose `listenForCatchup` returns `false`, the starter also checks `isCatchingUp` on that schedule. The whole catch-up then counts as history, so the projection records nothing until it is over, including the writes that arrive while it runs. A catch-up that starts and finishes between two checks goes unnoticed, so the projection records the replayed history as if it were live and keeps its old records. The checks start 200ms apart and slow down to 5 seconds apart, so after that a catch-up shorter than 5 seconds can be missed.
+
+## What the recorder does during a catch-up
+
+Between `catchupStarted` and `historyRead`, the wrapper records nothing. Its old records stay readable until the clear has run, so a wait in that window can answer `true` for an append whose read model the rebuild is discarding.
+
+After `historyRead`, the wrapper records again. The catch-up then delivers whatever was written while it was reading, and those events are recorded, so a write issued right after your application starts is recorded even though the projection is still catching up. This applies to `CatchupThenPushSubscriptionModel`, `CatchupProjectionFeed` and `DomainEventFeed` on both stacks.
+
+Occurrent's own subscription models send `catchupStarted` before they deliver anything, so no replay goes unnoticed on them.
+
+## A model that doesn't implement `ReplayAwareSubscriptions`
+
+The projection can only tell a replay from live delivery when the subscription model implements [`ReplayAwareSubscriptions`](/docs/layer-0/subscription-model-capabilities/). On the blocking stack, `ReplayAwareSubscriptions.findIn(..)` looks through the chain of wrapping models for one that implements it.
+
+When nothing in the chain does, the model is treated as never replaying, and a model of your own that replays keeps recording during its own rebuild and never clears its old records. The starter logs a warning once, when the projection registers, for a reactive model of your own that doesn't implement it. On the blocking stack it logs nothing for a model of your own.
+
+On the reactor stack, the starter knows whether the MongoDB subscription model it configures is catching up, because the auto-configuration that builds that model hands the starter the catch-up model inside it.
+
+## A write that overlaps a catch-up
+
+A write that was still being committed when a catch-up began can be read by the catch-up and then delivered again by the live subscription. The stream and DCB catch-up models apply that event twice. `CatchupThenPushSubscriptionModel` drops the second copy and reports it to the projection with `alreadyDeliveredByReplay(event)`, so the event is applied once and its append is recorded. On the stream and DCB catch-up models the second delivery records the append, so a wait for it answers `true`. [ADR 137](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0137-a-live-payload-the-replay-already-delivered-still-reaches-its-source.md) and [ADR 135](https://github.com/johanhaleby/occurrent/blob/main/doc/architecture/decisions/0135-the-reactive-handover-dedup-is-fed-only-by-the-reconciliation-read.md) cover the reasons.
+
+## Maintaining the projection another way
+
+If you maintain a projection some other way, call `recordApplied(projectionId, appendId)` on the store yourself wherever it applies an event.

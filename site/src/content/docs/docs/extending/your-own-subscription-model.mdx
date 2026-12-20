@@ -32,7 +32,7 @@ class MySubscriptionModelTest extends SubscriptionModelConformance {
 }
 ```
 
-The fixture also declares five things the API cannot be asked:
+The fixture also declares five flags that describe behavior the API can't report:
 
 * `deliversEventsPublishedWhilePaused()`: whether a paused subscription's events are held for it or dropped
 * `retriesAFailingHandler()`: whether a throwing handler is retried or the exception reaches whoever published the event
@@ -40,13 +40,11 @@ The fixture also declares five things the API cannot be asked:
 * `acceptedStartAtVariants()`: which of the four ways of saying where a subscription starts it accepts
 * `replaysHistoryToANewSubscription()`: whether a subscription with a brand-new id first receives the whole history
 
-The suite tests both answers, so a fixture that declares `false` is still checked.
+Declaring `false` doesn't skip anything. The suite checks the behavior that goes with either answer.
 
-A model that doesn't replay the history to a new subscription can also declare `howFarBackANewSubscriptionMayStart()`. That is how long before `subscribe(..)` an event can have been published and still reach a new subscription that starts at the present. It defaults to zero.
+A model that doesn't replay the history to a new subscription can also declare `howFarBackANewSubscriptionMayStart()`. That is how long before `subscribe(..)` an event can have been published and still reach a new subscription that starts at the present. It defaults to zero. A model that starts a little before the present, so it doesn't skip an event written right after `subscribe(..)` returns, declares how much earlier. Where the suite asserts that an earlier event doesn't arrive, it waits that long plus half a second between publishing and subscribing.
 
-A model that starts a little earlier, rather than risk skipping an event written right after `subscribe(..)` returns, declares how much earlier. Wherever the suite asserts that an earlier event doesn't arrive, it then waits that long, plus half a second, between publishing and subscribing.
-
-You also say how long the suites are allowed to wait for something to arrive. `deliveryTimeout()` defaults to ten seconds, which is what every model shipping with Occurrent runs on, so a model that has to reach a broker before it can deliver widens it rather than having no way to pass:
+You also say how long the suites are allowed to wait for something to arrive. `deliveryTimeout()` defaults to ten seconds, which is what every model shipping with Occurrent runs on, so a model that has to reach a broker before it can deliver should widen it:
 
 ```java
 class MySubscriptionModelFixture implements SubscriptionModelFixture {
@@ -60,7 +58,7 @@ class MySubscriptionModelFixture implements SubscriptionModelFixture {
 }
 ```
 
-Nothing caps that number, but raising it has a consequence. Each suite has a `@Timeout` sized for the ten second default, and the longest test in `SubscriptionModelConformance` waits twelve times in a row, so a 30 second budget gives that one test a worst case of six minutes. Put a matching `@Timeout` on your own test class and JUnit uses yours instead of the suite's:
+If you raise `deliveryTimeout()`, also put a matching `@Timeout` on your test class, and JUnit uses yours instead of the suite's. Each suite has a `@Timeout` sized for the ten second default, and the longest test in `SubscriptionModelConformance` waits twelve times in a row, so a 30 second budget gives that test a worst case of six minutes:
 
 ```java
 @Timeout(400)
@@ -69,9 +67,14 @@ class MySubscriptionModelTest extends SubscriptionModelConformance {
 }
 ```
 
-If a `CompetingConsumerSubscriptionModel` wraps your model, implement `SubscriptionModel.subscribePaused(..)`. The competing consumer model uses it to make a competing subscription in your model without starting it, and resumes it there once this node holds the lease.
+If a `CompetingConsumerSubscriptionModel` wraps your model, implement `SubscriptionModel.subscribePaused(..)`. It makes a subscription in your model without starting it, and the competing consumer model resumes it there once this node holds the lease.
 
-The default `subscribePaused(..)` throws `UnsupportedOperationException`. The competing consumer model then calls `subscribe(..)` once this node wins the lease, so a subscription made while the competing consumer model is stopped can deliver before its `start()`. `SubscriptionModelConformance` accepts both a model that holds such a subscription paused until it's resumed and one that refuses it with `UnsupportedOperationException`.
+| Your model | What happens |
+| :- | :- |
+| Implements `subscribePaused(..)` | The subscription is held paused until the competing consumer model resumes it. |
+| Keeps the default, which throws `UnsupportedOperationException` | The competing consumer model calls `subscribe(..)` once this node wins the lease. A subscription made while the competing consumer model is stopped can then deliver before its `start()`. |
+
+`SubscriptionModelConformance` accepts both a model that holds such a subscription paused and one that throws `UnsupportedOperationException`.
 
 The [chapter introduction](/docs/extending/) explains how the TCK is versioned and what a minor upgrade can change.
 
@@ -91,28 +94,26 @@ class MyCompetingConsumerStrategyTest extends CompetingConsumerStrategyConforman
 
 The fixture supplies two things that nothing on the interface can:
 
-* A `newCompetingConsumerStrategy()` factory that hands back a rival strategy contending over the _same_ storage as the one under test. The suite needs a rival to register against, and in places a third instance that outlives a rival it deliberately shuts down. Your implementation must therefore allow several strategies over one shared storage, since nothing on `CompetingConsumerStrategy` lets one instance reach another.
-* `timeToConverge()`, the longest the suite waits for the strategy's own coordination to settle who holds a lock when nothing told it directly. The suite stops waiting as soon as the lock settles, so a large value only slows down a run that fails.
+* A `newCompetingConsumerStrategy()` factory that returns a second strategy over the same storage as the one under test. Some tests also create a third that outlives a rival the test shuts down. Your implementation must therefore allow several strategies over one shared storage, since nothing on `CompetingConsumerStrategy` lets one instance reach another.
+* `timeToConverge()`, the longest the suite waits for strategies to agree on who holds the lock when none was told directly. The suite stops waiting as soon as the lock settles, so a large value only slows down a run that fails.
 
-If the lock holder stops coordinating (the way a crashed instance would, without calling `release` or `unregister`), a rival gets the lock within `timeToConverge()`, rather than the holder keeping it forever. A lease is one way of providing this.
-
-The suite takes no position on _how_ a strategy coordinates. Nothing in it knows a lease exists, waits one out, or asserts when one expires. Occurrent's own two MongoDB-backed strategies assert that timing separately, in deterministic tests against the MongoDB support class with a clock the test moves itself.
+If the lock holder stops coordinating (the way a crashed instance would, without calling `release` or `unregister`), a rival must get the lock within `timeToConverge()`. A lease is one way of providing this. The suite doesn't assume leases, so it doesn't check when one expires. Occurrent's own two MongoDB-backed strategies check that timing in separate tests with a clock the test moves itself.
 
 It also asserts the contract both ways Occurrent uses it:
 
 * `CompetingConsumerSubscriptionModel` registers a listener and reacts to being told it gained or lost the lock. It also calls `hasLock(subscriptionId, subscriberId)` before it hands each event to the handler.
-* `SagaRunner` registers a consumer, never adds a listener, and calls `hasLock` on every poll instead.
+* `SagaRunner` registers a consumer, adds no listener, and calls `hasLock` on every poll.
 
-A strategy that reports lock changes only through its listener, or that only answers correctly when `hasLock` is called directly, fails half of what the suite checks.
+Support both: report lock changes to listeners, and answer `hasLock` correctly when it is called directly. A strategy that does only one fails the tests for the other.
 
 ## The reactive bridge
 
-Occurrent's own reactive subscription models, and any you write yourself, are checked against a bridge module built on top of the blocking suites rather than a second copy of them. `BlockingSubscriptionOverReactive`, in `occurrent-tck-subscription-reactor`, wraps a reactor `SubscriptionModel` (plus `IntrospectableSubscriptions`, and optionally `CheckpointAwareSubscriptionModel`) as a blocking one. Every blocking conformance suite (`SubscriptionModelConformance`, `IntrospectableSubscriptionsConformance`, `CheckpointAwareSubscriptionModelConformance`) then runs against a reactor model unchanged. The same warning applies as for the [event-store bridge](/docs/extending/your-own-event-store/#the-reactive-bridge), and it must not run outside a test for the same reason.
+Occurrent's own reactive subscription models, and any you write yourself, run the blocking suites through a bridge. `BlockingSubscriptionOverReactive`, in `occurrent-tck-subscription-reactor`, wraps a reactor `SubscriptionModel` (plus `IntrospectableSubscriptions`, and optionally `CheckpointAwareSubscriptionModel`) as a blocking one. Every blocking conformance suite (`SubscriptionModelConformance`, `IntrospectableSubscriptionsConformance`, `CheckpointAwareSubscriptionModelConformance`) then runs against a reactor model unchanged. Like the [event-store bridge](/docs/extending/your-own-event-store/#the-reactive-bridge), use it in tests only.
 
-A bridge that blocks on a result cannot see what happens before that block, so `ReactiveSubscriptionModelConformance` covers what is left. It asserts these three things:
+A blocking bridge can't test these three things, so `ReactiveSubscriptionModelConformance` does:
 
-* The model subscribes to the `Mono<Void>` an action returns rather than assembling and dropping it. A handler written the idiomatic way, `ce -> repository.save(ce)`, silently does nothing under a model that gets this wrong.
-* An action whose `Mono` errors fails through the model's own error path instead of reaching an unrelated thread or terminating the whole model.
+* The model subscribes to the `Mono<Void>` an action returns and doesn't just assemble it and drop it. A handler `ce -> repository.save(ce)` would do nothing if the model never subscribed to the returned `Mono`.
+* An action whose `Mono` errors fails through the model's own error path. It doesn't reach an unrelated thread or terminate the model.
 * `Subscription#waitUntilStarted()` can be called more than once, and still works after an earlier, abandoned wait was disposed of.
 
 To wire your own reactive model into both suites, supply a blocking fixture that wraps it in the bridge, and a reactive-only fixture that hands it over directly:
@@ -181,6 +182,6 @@ A single dependency covers both suites, since `occurrent-tck-subscription-reacto
 
 <Dependency artifact="occurrent-tck-subscription-reactor" scope="test" />
 
-`ReactiveSubscriptionModelFixture.deliveryTimeout()` plays the same role as the blocking fixture's, the budget one delivery wait gets, but its default is twenty seconds rather than ten, because the suites run the reactive model through the blocking bridge, and the extra step adds latency. Override it on your fixture when your infrastructure needs more.
+`ReactiveSubscriptionModelFixture.deliveryTimeout()` is the budget one delivery wait gets, like the blocking fixture's. It defaults to twenty seconds, where the blocking fixture defaults to ten, because the bridge adds latency. Override it on your fixture when your infrastructure needs more.
 
 The reactor `IntrospectableSubscriptions`, in `occurrent-subscription-api-reactor`, gives the reactive stack the same `subscriptionIds()` the [blocking stack has](/docs/layer-0/blocking-subscriptions/), every id a model holds, running or paused. `ReactorMongoSubscriptionModel`, `ReactorDurableSubscriptionModel`, `CatchupThenPushSubscriptionModel` and the reactive push and synchronous models all implement it.

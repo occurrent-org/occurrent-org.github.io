@@ -38,7 +38,7 @@ Next create a Spring Boot application annotated with `@SpringBootApplication`, a
   }
   ```
 
-  This uses `Class.getSimpleName()` of a domain event as the cloud event type. But since the package name is lost from the cloud event type property, the `ReflectionCloudEventTypeMapper` will append the package name of `GameEvent` when converting back into a domain event. This _only_ works if all your domain events are located in the exact same package as `GameEvent`. If this is not the case you need to implement a more advanced `CloudEventTypeMapper` such as
+  This uses `Class.getSimpleName()` of a domain event as the cloud event type. The package name is lost, so when converting back into a domain event the `ReflectionCloudEventTypeMapper` appends the package name of `GameEvent`. That works only if all your domain events are in the same package as `GameEvent`. Otherwise, implement a more advanced `CloudEventTypeMapper` such as
 
   ```kotlin
   class CustomTypeMapper : CloudEventTypeMapper<GameEvent> {
@@ -125,15 +125,18 @@ occurrent.subscription.mode=auto
 
 Use it when the application should run its subscriptions only later, for example after it has won a leader election. The [subscription life cycle](/docs/testing/integration-testing/#using-the-subscription-life-cycle) uses the same mechanism to hold subscriptions back between tests.
 
-A subscription that uses the model's default start position gets that position when it's registered, not when it's started. A subscription that has never run before therefore still receives the events written while it waits.
+What happens to events written while a subscription waits depends on its start position:
 
-A subscription registered with an explicit start position of its own, a replay or an explicit checkpoint, writes nothing at registration and keeps doing what it asked for. Once a subscription has run at least once, it resumes from its own stored checkpoint no matter how long it was withheld.
+| Start position | When it is fixed | Events written while it waits |
+| :- | :- | :- |
+| The model's default | At registration, not at start | A subscription that has never run still receives them. |
+| Explicit, a replay or an explicit checkpoint | Nothing is written at registration | It starts from the position it asked for. |
+| Any, once the subscription has run at least once | Its stored checkpoint | It resumes from that checkpoint however long it was withheld. |
 
 `manual` also withholds sagas and push projections, not only the subscriptions declared with `@Subscription`, `@StreamSubscription` and `@DcbSubscription`:
 
 * A [`@Saga`](/docs/spring-boot/saga-annotation/)'s timer poller doesn't fire until its saga's subscription is started.
-* A [`@Projection(source = Source.PUSH)`](/docs/spring-boot/projection-annotation/) bound to a [`DomainEventFeed`](/docs/spring-boot/projection-annotation/#fed-by-a-domaineventfeed) isn't registered on the feed until you start it, so it doesn't take part in the feed's `catchUpAll()`.
-* If you start a projection after the rest of the feed has already caught up, `catchUpAll()` doesn't replay it, because it only re-runs projections that were already live. Replay it on its own with `catchUp(String)` and the projection's id.
+* A [`@Projection(source = Source.PUSH)`](/docs/spring-boot/projection-annotation/) bound to a [`DomainEventFeed`](/docs/spring-boot/projection-annotation/#fed-by-a-domaineventfeed) isn't registered on the feed until you start it, so it doesn't take part in the feed's `catchUpAll()`. [Fed by a `DomainEventFeed`](/docs/spring-boot/projection-annotation/#fed-by-a-domaineventfeed) says how to replay a projection you start late.
 
 Under `manual`, a bad filter or an unsupported start position fails the first time the subscription is started, not during context refresh. In a leader-election deployment that can be well after the application has started serving traffic.
 
@@ -152,8 +155,8 @@ If your application is reactive (Spring WebFlux with reactive MongoDB), use the 
 * A reactive subscription model backed by `CheckpointStorage`
 * The reactive `StreamSubscriptions` and `DcbSubscriptions` DSLs
 
-`@EnableOccurrent` and `@EnableOccurrentReactive` can sit on one classpath together, since the beans each contributes are disjoint. An application that needs both a blocking and a reactive stack can annotate with both instead of picking one.
+An application that needs both a blocking and a reactive stack can annotate with both `@EnableOccurrent` and `@EnableOccurrentReactive`, since the beans each contributes don't overlap.
 
-On the reactive starter, `occurrent.subscription.mode=manual` gives you a subscription model that is already stopped, because the reactive `SubscriptionModel` has no competing-consumer layer to wrap. Resume each subscription with `resumeSubscription(id)`.
+On the reactive starter, `occurrent.subscription.mode=manual` starts every subscription stopped. Resume each with `resumeSubscription(id)`.
 
-A `@Projection(source = Source.PUSH)` fed by a reactive `DomainEventFeed` isn't registered on the feed until you start it, and starting it does the work that registering it would otherwise have done. The reactive `DomainEventFeed` has the same per-id `catchUp(String)` as the blocking one, for a projection started after the rest of the feed has already caught up.
+A `@Projection(source = Source.PUSH)` fed by a reactive `DomainEventFeed` is registered on the feed when you start it. The reactive `DomainEventFeed` has the same per-id `catchUp(String)` as the blocking one.
